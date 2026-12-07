@@ -490,8 +490,8 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 `--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`:
 
-1. `FileRoot(path)`: if the file is in Colligo's `files` and the `stat` matches the verification baseline, it uses the `blake3_root` from there.
-2. Otherwise, it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
+1. `FileRoot(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there.
+2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
 
 `--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results.
 
