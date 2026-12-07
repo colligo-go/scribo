@@ -63,7 +63,7 @@ func TestBeginRun(t *testing.T) {
 
 	row := readRun(t, backend, id)
 	if row.contractVersion != contract.Version || row.tool != "scribo" {
-		t.Errorf("contract_version/tool = %d/%q, want 1/scribo", row.contractVersion, row.tool)
+		t.Errorf("contract_version/tool = %d/%q, want %d/scribo", row.contractVersion, row.tool, contract.Version)
 	}
 	if row.startedAt != "2026-11-06T12:00:00.123Z" {
 		t.Errorf("started_at = %q", row.startedAt)
