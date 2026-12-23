@@ -1,0 +1,182 @@
+package writer
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/history"
+	"github.com/colligo-go/scribo/internal/provenance"
+	"github.com/colligo-go/scribo/internal/validate"
+)
+
+type Input struct {
+	Path   string
+	Result *Result
+	Field  string
+}
+
+type Result struct {
+	Table string
+	Key   db.Key
+}
+
+type inputPlan struct {
+	field   string
+	root    string
+	table   string
+	columns map[string]db.Column
+	result  recordPlan
+}
+
+func (p inputPlan) isResult() bool {
+	return p.table != ""
+}
+
+func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []recordPlan, warn func(exitcode.Warning)) error {
+	files := map[string]provenance.File{}
+	for i := range records {
+		record := &records[i]
+		for _, input := range record.Inputs {
+			if input.Result != nil {
+				planned, err := planResult(ctx, backend, batch.Table, record.recordKey, input)
+				if err != nil {
+					return inRecord(record.Record, "", err)
+				}
+				record.inputs = append(record.inputs, planned)
+				continue
+			}
+			file, known := files[input.Path]
+			if !known {
+				var err error
+				if file, err = provenance.ResolveFile(ctx, backend, batch.DB, input.Path); err != nil {
+					return inRecord(record.Record, "", err)
+				}
+				files[input.Path] = file
+				if file.Unverified != "" {
+					warn(exitcode.Warning{
+						Code:    exitcode.CodeInputUnverified,
+						Message: fmt.Sprintf("input %s is not under custody: %s", input.Path, file.Unverified),
+						Context: "its root was computed from the bytes; Colligo will not tell when they change",
+					})
+				}
+			}
+			record.inputs = append(record.inputs, inputPlan{field: input.Field, root: file.Root})
+		}
+	}
+	return nil
+}
+
+func planResult(ctx context.Context, backend db.Backend, table, recordKey string, input Input) (inputPlan, error) {
+	used, err := validate.RecordOf(ctx, backend, input.Result.Table, input.Result.Key)
+	if err != nil {
+		return inputPlan{}, err
+	}
+	if input.Result.Table == table && used.RecordKey == recordKey {
+		return inputPlan{}, exitcode.New(exitcode.Usage, exitcode.CodeUsage,
+			fmt.Sprintf("record %s of %s cannot be an input of itself", recordKey, table),
+			"every write to it would make it stale")
+	}
+	return inputPlan{
+		field:   input.Field,
+		table:   input.Result.Table,
+		columns: used.Columns,
+		result:  recordPlan{key: used.Key, recordKey: used.RecordKey},
+	}, nil
+}
+
+func requireResult(ctx context.Context, tx db.Tx, input inputPlan) error {
+	if !input.isResult() {
+		return nil
+	}
+	_, found, err := tx.SelectRow(ctx, input.table, input.result.key, nil)
+	if err == nil && !found {
+		return exitcode.New(exitcode.Data, exitcode.CodeKeyNotFound,
+			fmt.Sprintf("input result %s of %s does not exist", input.result.recordKey, input.table), "")
+	}
+	return err
+}
+
+func reconcileResults(ctx context.Context, tx db.Tx, inputs []inputPlan, runID int64, at time.Time) ([]reconciledRecord, error) {
+	var found []reconciledRecord
+	for _, input := range inputs {
+		if !input.isResult() {
+			continue
+		}
+		if err := requireResult(ctx, tx, input); err != nil {
+			return nil, err
+		}
+		changes, deleted, err := reconcile(ctx, tx, input.table, input.columns, input.result, runID, at)
+		if err != nil {
+			return nil, err
+		}
+		if len(changes) > 0 {
+			found = append(found, reconciledRecord{table: input.table, record: input.result, changes: changes, deleted: deleted})
+		}
+	}
+	return found, nil
+}
+
+func appendInputs(ctx context.Context, tx db.Tx, table string, record recordPlan, runID int64, at time.Time) error {
+	if len(record.inputs) == 0 {
+		return nil
+	}
+	declared, err := declaredInputs(ctx, tx, record)
+	if err != nil {
+		return err
+	}
+	current, err := tx.CurrentInputs(ctx, table, record.recordKey)
+	if err != nil {
+		return err
+	}
+	var edges []db.InputEdge
+	for _, field := range sortedNames(nil, record.Values) {
+		if sameInputs(declared[field], current[field]) {
+			continue
+		}
+		for _, input := range declared[field] {
+			edges = append(edges, db.InputEdge{Table: table, RecordKey: record.recordKey, Field: field, Input: input})
+		}
+	}
+	return tx.AppendInputs(ctx, edges, runID, at)
+}
+
+func declaredInputs(ctx context.Context, tx db.Tx, record recordPlan) (map[string][]db.Input, error) {
+	declared := map[string][]db.Input{}
+	for _, planned := range record.inputs {
+		input := db.Input{Kind: db.InputFile, Root: planned.root}
+		if planned.isResult() {
+			lastID, err := tx.LastHistoryID(ctx, planned.table, planned.result.recordKey)
+			if err != nil {
+				return nil, err
+			}
+			root, err := history.ResultRoot(planned.table, planned.result.recordKey, lastID)
+			if err != nil {
+				return nil, err
+			}
+			input = db.Input{Kind: db.InputResult, Root: root}
+		}
+		for field := range record.Values {
+			if planned.field != "" && planned.field != field || slices.Contains(declared[field], input) {
+				continue
+			}
+			declared[field] = append(declared[field], input)
+		}
+	}
+	return declared, nil
+}
+
+func sameInputs(declared, current []db.Input) bool {
+	if len(declared) != len(current) {
+		return false
+	}
+	for _, input := range declared {
+		if !slices.Contains(current, input) {
+			return false
+		}
+	}
+	return true
+}

@@ -85,6 +85,49 @@ type FieldChange struct {
 	NewValue Value
 }
 
+// InputKind tells the two things a result can be made from.
+type InputKind string
+
+const (
+	// InputFile is a file, known by the BLAKE3 root of its bytes.
+	InputFile InputKind = "file"
+	// InputResult is another record, as it was when it was used.
+	InputResult InputKind = "result"
+)
+
+// Input is what a value was made from. Two inputs are the same when both
+// fields are: for a file that is the same bytes, wherever they are kept.
+type Input struct {
+	Kind InputKind
+	Root string
+}
+
+// InputEdge says that one field of one record depends on an input.
+type InputEdge struct {
+	Table     string
+	RecordKey string
+	Field     string
+	Input     Input
+}
+
+// File is what Colligo keeps of one file. Root is empty for a file it has
+// not read yet, and Verified is nil for one that no read has verified.
+type File struct {
+	Root     string
+	Path     string
+	Status   string
+	Verified *Baseline
+}
+
+// Baseline is the stat Colligo took with its last read of a file: the root
+// stands for the bytes only while a new stat gives the same. ModTime has the
+// layout of CONTRACT.md §3, and Inode is 0 where the system has none.
+type Baseline struct {
+	Size    int64
+	ModTime string
+	Inode   int64
+}
+
 // Tx is one BEGIN IMMEDIATE transaction. It does not embed Backend: SQLite
 // has no nested transactions, and the narrow interface makes a call to the
 // Backend from inside a Tx impossible to write. Reads of the current state
@@ -109,6 +152,19 @@ type Tx interface {
 
 	// AppendHistory adds one history row per change under runID.
 	AppendHistory(ctx context.Context, table string, recordKey string, changes []FieldChange, runID int64, at time.Time, source HistorySource) error
+
+	// CurrentInputs returns the current edges of each field of a record, as
+	// CONTRACT.md §3 defines them: those of the run that added the last one.
+	// A field with no edge is not in the map.
+	CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
+
+	// AppendInputs adds one edge row per element under runID.
+	AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+
+	// LastHistoryID returns the id of the last history row of a record, 0
+	// when it has none. Ids follow the order of the commits, so any later
+	// change of the record has a greater one.
+	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
 
 	Commit() error
 
@@ -183,6 +239,11 @@ type Backend interface {
 	// name of a sample in a result; the id is a hash only Colligo uses. It
 	// is a colligo_required error when the database holds no Colligo study.
 	ResolveSample(ctx context.Context, ref string) (string, error)
+
+	// FileAt returns the row of Colligo's files table for a path relative to
+	// the directory of the database, with "/" as the separator. The boolean
+	// is false when there is none, or no Colligo study at all.
+	FileAt(ctx context.Context, path string) (File, bool, error)
 
 	// BeginTx opens a BEGIN IMMEDIATE transaction. While it is open every
 	// other Backend method returns an internal error: the pool holds one

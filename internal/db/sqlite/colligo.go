@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
@@ -93,4 +94,31 @@ func (b *Backend) unknownSample(ctx context.Context, ref string) error {
 	}
 	return exitcode.New(exitcode.Data, exitcode.CodeUnknownSample,
 		fmt.Sprintf("no sample of the Colligo study has the accession or the id %q", ref), known)
+}
+
+func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error) {
+	if err := b.guard(); err != nil {
+		return db.File{}, false, err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil || !present {
+		return db.File{}, false, translate(err)
+	}
+	var file db.File
+	var root, modTime sql.NullString
+	var size, inode sql.NullInt64
+	err = b.db.QueryRowContext(ctx,
+		"SELECT blake3_root, path, status, verified_size, verified_mtime, verified_inode FROM files WHERE path = ?", path).
+		Scan(&root, &file.Path, &file.Status, &size, &modTime, &inode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.File{}, false, nil
+	}
+	if err != nil {
+		return db.File{}, false, translate(err)
+	}
+	file.Root = root.String
+	if size.Valid && modTime.Valid && inode.Valid {
+		file.Verified = &db.Baseline{Size: size.Int64, ModTime: modTime.String, Inode: inode.Int64}
+	}
+	return file, true, nil
 }

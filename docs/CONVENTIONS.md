@@ -26,7 +26,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **Staleness is never a column.** It is computed from the graph on every query. No stored `stale` flag that someone forgets to update.
 
-**Stdlib first.** Conscious dependencies of v1: `modernc.org/sqlite` and `github.com/spf13/cobra`. Any addition requires a justification.
+**Stdlib first.** Conscious dependencies of v1: `modernc.org/sqlite`, `github.com/spf13/cobra` and `lukechampine.com/blake3` (the root of an input must be the one Colligo computes, and the standard library has no BLAKE3). Any addition requires a justification.
 
 ---
 

@@ -7,6 +7,7 @@ targets=(
   FuzzCanonicalIsStable:./internal/db
   FuzzParseKeys:./cmd
   FuzzParseAt:./cmd
+  FuzzParseResult:./cmd
   FuzzParseWhere:./internal/validate
   FuzzEscape:./internal/format
   FuzzMultiQCRead:./internal/multiqc

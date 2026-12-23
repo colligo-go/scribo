@@ -62,4 +62,5 @@ var Codes = []CodeInfo{
 	{CodeHistoryApproximate, WarningStatus, "the state at that moment is approximate"},
 	{CodeToolVersionUnknown, WarningStatus, "the file does not record the tool version"},
 	{CodeMetricsSkipped, WarningStatus, "metrics that are objects or lists were left out"},
+	{CodeInputUnverified, WarningStatus, "an input is not under Colligo's custody; its root was computed from the bytes"},
 }

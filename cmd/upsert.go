@@ -24,6 +24,11 @@ const upsertExamples = `  # a new record: the key says which one, the arguments 
   scribo upsert --db study.db --table rnaseq_qc \
       --sample SRR0000001 Mapped_Reads=12
 
+  # say what the values were made from: the BAM, and for one of them a table too
+  scribo upsert --db study.db --table rnaseq_qc --sample SRR0000001 \
+      Mapped_Reads=12 Assigned_Reads=9 --input star/SRR0000001.bam \
+      --input-field Assigned_Reads --input genes.gtf
+
   # a real NULL; FIELD=null would store the text "null"
   scribo upsert --db study.db --table rnaseq_qc \
       --key sample=S1 --key replicate=1 --null note
@@ -39,6 +44,7 @@ const upsertExamples = `  # a new record: the key says which one, the arguments 
 type upsertFlags struct {
 	keys, nulls            []string
 	sample                 string
+	inputs                 []declaration
 	insertOnly, updateOnly bool
 }
 
@@ -48,7 +54,7 @@ func newUpsertCommand(options *globalOptions) *cobra.Command {
 	var outputFormat string
 
 	command := &cobra.Command{
-		Use:   "upsert --db DB --table T {--key K=V | --sample S}... [FIELD=VALUE]... [--null FIELD]...",
+		Use:   "upsert --db DB --table T {--key K=V | --sample S}... [FIELD=VALUE]... [--null FIELD]... [--input PATH]...",
 		Short: "Write values to one record and record what changed",
 		Long: `Write values to the record the --key flags name, creating it if it does not exist.
 --sample S gives the key field sample: S is the accession or the id of a sample
@@ -60,6 +66,13 @@ numeric column must be decimal numbers. Only the fields whose stored value
 really changes get a row in {table}_history; writing the same value again
 writes nothing there. The table must already exist and the key fields must
 be exactly one of its unique keys. Nothing is printed on success.
+
+--input names a file the values were made from, and --input-result another
+record, as TABLE:FIELD=VALUE or TABLE:[["FIELD","VALUE"],...] for a composite
+key. They are kept for every field written; after --input-field F, for F
+only. They replace the inputs those fields had, and a write without them
+leaves the inputs as they are. A file Colligo verified and that has not
+changed is not read again; any other is read whole, with a warning.
 
 --dry-run does everything up to the write inside a transaction that is
 rolled back, and prints the changes the write would record, one per line:
@@ -101,6 +114,9 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 	command.Flags().StringArrayVar(&flags.keys, "key", nil, "FIELD=VALUE naming the record; repeat for a composite key")
 	command.Flags().StringVar(&flags.sample, "sample", "", "accession or id of a sample of the Colligo study; gives the key field sample")
 	command.Flags().StringArrayVar(&flags.nulls, "null", nil, "FIELD to set to a real NULL; repeatable")
+	command.Flags().Var(declarationFlag{"input", &flags.inputs}, "input", "file the values were made from; repeatable")
+	command.Flags().Var(declarationFlag{"input-result", &flags.inputs}, "input-result", "TABLE:FIELD=VALUE, a record the values were made from; repeatable")
+	command.Flags().Var(declarationFlag{"input-field", &flags.inputs}, "input-field", "FIELD the inputs after this flag belong to, instead of every field; repeatable")
 	command.Flags().BoolVar(&flags.insertOnly, "insert-only", false, "fail with key_already_exists if the record exists")
 	command.Flags().BoolVar(&flags.updateOnly, "update-only", false, "fail with key_not_found if the record does not exist")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "print the changes the write would record, and write nothing")
@@ -145,6 +161,10 @@ func parseUpsert(options *globalOptions, flags upsertFlags, args []string) (writ
 	if len(values) == 0 {
 		return writer.Request{}, usageFor("upsert", "nothing to write: give FIELD=VALUE arguments or --null FIELD")
 	}
+	inputs, err := parseInputs(flags.inputs, values)
+	if err != nil {
+		return writer.Request{}, err
+	}
 
 	mode := db.ModeUpsert
 	switch {
@@ -163,6 +183,7 @@ func parseUpsert(options *globalOptions, flags upsertFlags, args []string) (writ
 		Key:         key,
 		SampleField: sampleField,
 		Values:      values,
+		Inputs:      inputs,
 		Mode:        mode,
 		BusyTimeout: options.busyTimeout,
 	}, nil

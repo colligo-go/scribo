@@ -71,7 +71,8 @@ func dump(t *testing.T, path, statement string) string {
 func state(t *testing.T, path string) string {
 	return dump(t, path, "SELECT * FROM rnaseq_qc ORDER BY sample, replicate") +
 		dump(t, path, `SELECT record_key, field, old_value, old_is_null, new_value, new_is_null, source
-			FROM rnaseq_qc_history ORDER BY record_key, field, changed_at, id`)
+			FROM rnaseq_qc_history ORDER BY record_key, field, changed_at, id`) +
+		dump(t, path, "SELECT result_table, record_key, field, input_kind, input_root FROM result_inputs ORDER BY id")
 }
 
 func baseDatabase(t *testing.T) string {
@@ -176,6 +177,20 @@ func TestEveryBackendFailureOfABatchWritesNothing(t *testing.T) {
 			{Key: db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Name: "S1"},
 			{Key: db.Key{"sample": {Raw: "S2"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Name: "S2"},
 			{Key: db.Key{"sample": {Raw: "S3"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Name: "S3"},
+		}}, warn)
+	})
+}
+
+func TestEveryBackendFailureOfAWriteWithInputsWritesNothing(t *testing.T) {
+	bam := filepath.Join(t.TempDir(), "a.bam")
+	if err := os.WriteFile(bam, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	used := &Result{Table: "rnaseq_qc", Key: db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}}}
+	sweep(t, func(backend db.Backend, path string, warn func(exitcode.Warning)) error {
+		return UpsertMany(context.Background(), backend, Batch{DB: path, Table: "rnaseq_qc", Records: []Record{
+			{Key: db.Key{"sample": {Raw: "S2"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Inputs: []Input{{Path: bam}, {Result: used}}, Name: "S2"},
+			{Key: db.Key{"sample": {Raw: "S3"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Inputs: []Input{{Path: bam}}, Name: "S3"},
 		}}, warn)
 	})
 }

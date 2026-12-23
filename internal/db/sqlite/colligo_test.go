@@ -104,3 +104,40 @@ func TestColligoColumnsAreOnesColligoCreates(t *testing.T) {
 		}
 	}
 }
+
+func TestFileAt(t *testing.T) {
+	ctx := context.Background()
+	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+	backend := colligoBackend(t)
+
+	file, found, err := backend.FileAt(ctx, mate)
+	if err != nil || !found {
+		t.Fatalf("FileAt(%s) = %v, %v", mate, found, err)
+	}
+	if file.Verified == nil || file.Verified.Inode == 0 {
+		t.Fatalf("no baseline: %+v", file)
+	}
+	file.Verified.Inode = 0
+	want := db.File{Root: "3709d7e9a7a83f42b63fa8e8c778f0a5979e68f9cf1aabb6176900d5d1d98e11", Path: mate, Status: "done"}
+	baseline := db.Baseline{Size: 221, ModTime: "2026-12-23T20:45:51.498826875Z"}
+	if *file.Verified != baseline {
+		t.Errorf("baseline = %+v, want %+v", *file.Verified, baseline)
+	}
+	if file.Verified = nil; file != want {
+		t.Errorf("file = %+v, want %+v", file, want)
+	}
+
+	if _, found, err := backend.FileAt(ctx, "ena/other.fastq.gz"); found || err != nil {
+		t.Errorf("a path Colligo has no file at: %v, %v", found, err)
+	}
+	if _, found, err := newQCBackend(t, qcDDL).FileAt(ctx, mate); found || err != nil {
+		t.Errorf("a database without Colligo: %v, %v", found, err)
+	}
+	never := colligoBackend(t, "UPDATE files SET blake3_root = NULL, verified_mtime = NULL, status = 'pending'")
+	if file, found, err := never.FileAt(ctx, mate); !found || err != nil || file != (db.File{Path: mate, Status: "pending"}) {
+		t.Errorf("a file never read = %+v, %v, %v", file, found, err)
+	}
+	changed := colligoBackend(t, "ALTER TABLE samples DROP COLUMN source_status")
+	_, _, err = changed.FileAt(ctx, mate)
+	requireCode(t, err, exitcode.Database, "contract_mismatch")
+}

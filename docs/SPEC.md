@@ -99,7 +99,7 @@ type Backend interface {
 
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
     ResolveSample(ctx context.Context, ref string) (string, error)
-    FileRoot(ctx context.Context, path string) (string, bool, error)
+    FileAt(ctx context.Context, path string) (File, bool, error)
     InputFacts(ctx context.Context, roots []string) (InputFacts, error)
     InvalidatedNodes(ctx context.Context) ([]Node, error)
     Edges(ctx context.Context) ([]Edge, error)
@@ -117,7 +117,9 @@ type Tx interface {
     ProjectedRow(ctx context.Context, table string, recordKey string) (Row, error)
     Upsert(ctx context.Context, table string, key Key, values Values, mode WriteMode) ([]FieldChange, error)
     AppendHistory(ctx context.Context, table string, recordKey string, changes []FieldChange, runID int64, at time.Time, source HistorySource) error
-    AppendInputs(ctx context.Context, edges []InputEdge) error
+    CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
+    AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+    LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
     AppendSignals(ctx context.Context, signals []Signal) error
     Commit() error
     Rollback() error
@@ -216,13 +218,36 @@ type RunMeta struct {
     ConfigHash  string
 }
 
+type InputKind string
+
+const (
+    InputFile   InputKind = "file"
+    InputResult InputKind = "result"
+)
+
+type Input struct {
+    Kind InputKind
+    Root string
+}
+
 type InputEdge struct {
-    RunID       int64
-    ResultTable string
-    RecordKey   string
-    Field       string
-    InputRoot   string
-    InputKind   string
+    Table     string
+    RecordKey string
+    Field     string
+    Input     Input
+}
+
+type File struct {
+    Root     string
+    Path     string
+    Status   string
+    Verified *Baseline
+}
+
+type Baseline struct {
+    Size    int64
+    ModTime string
+    Inode   int64
 }
 
 type InputFacts struct {
@@ -379,7 +404,7 @@ Validation outside the transaction. State and write inside.
 13. reconcile divergence                             FieldChange with source=reconciled
 14. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
 15. Upsert                                           FieldChange of the fields that changed
-16. AppendHistory, AppendInputs                      same run_id
+16. AppendHistory, CurrentInputs, AppendInputs       same run_id
 17. Commit
 18. EndRun                                           ended_at and exit_code
 ```
@@ -392,7 +417,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 `--batch` iterates the lines inside the same transaction. An error on any line → total ROLLBACK, message naming the line. `ingest multiqc` (§10) already writes this way, through `writer.UpsertMany`: steps 1–8 for every record, then one run and one transaction for all of them; a single `upsert` is `UpsertMany` with one record.
 
-`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. With rules (§8, Slice 3) it will also report the rules evaluated.
+`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. The inputs are checked and their roots computed as in a write, and the output does not show them. With rules (§8, Slice 3) it will also report the rules evaluated.
 
 **Interruption.** `SIGINT` and `SIGTERM` (Ctrl-C, or the scheduler ending a job at its time limit) cancel the command's context. An open transaction rolls back, a run already begun is closed with `EndRun`, and the command exits 5 with `interrupted` (context: `the transaction was rolled back; nothing was written`). `EndRun` always runs on a context detached from the command's (`context.WithoutCancel`), since a cancelled context could not write the exit code. Without a signal it waits for the lock as long as every other step, `--busy-timeout`; a signal, before it or during it, leaves it 5 seconds. The wait for a lock held by another process (`--busy-timeout`) is cut short by the signal as well. A second signal ends the process at once; the database is still safe, since SQLite rolls back an unfinished transaction on the next open, and the run stays with `ended_at` NULL, which is how an interrupted run is recognised.
 
@@ -488,12 +513,14 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 `--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`, one for each field the write names (`CONTRACT.md` §3):
 
-1. `FileRoot(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there.
-2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
+1. `FileAt(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there and reads no byte of the file. The row is looked up by the path relative to the directory of the database, as both are named and then with the symbolic links of both followed, and it counts only when the file there and the one given are the same file.
+2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the BLAKE3 root in a single read, before the transaction, and warns with `input_unverified` and the reason. The warning comes once per file. A file whose `stat` changes while it is read is an `io_error` (exit 5): its root would stand for bytes that never existed together.
 
-`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results. Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks.
+An input that does not exist, a directory or anything else that is not a regular file is `input_not_found` (exit 4); one that cannot be read is `permission_denied` (exit 5).
 
-`--input-field FIELD` restricts the following edges to one field; without it, they go to every field of the write.
+`--input-result` creates an `input_kind='result'` edge, for chains between results. The record is `TABLE:FIELD=VALUE` when its key has one field, never split on commas, and `TABLE:[["FIELD","VALUE"],…]`, the form of a `record_key` (§4), when it has more. Its key is checked like the key of a write (§4), and a record that is not in the table is `key_not_found` (exit 3). Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks. A change made to it outside Scribo is reconciled first (§6), in the same transaction and with the same warning, so that the `id` stands for the values that were there. A record cannot be an input of itself: any later write to it would make it stale.
+
+`--input-field FIELD` restricts the inputs after it to one field, which the command must write; without it, they go to every field of the write. An `--input-field` with no input after it is a usage error.
 
 The last edges of a field replace the ones before: a result made again from the new FASTQ no longer depends on the old one. They are written for a field whose value did not change too, and not at all when the field already has those same edges, so repeating a write adds nothing. A write without `--input` declares nothing and leaves the edges as they are.
 
@@ -546,6 +573,9 @@ scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-
 --key          FIELD=VALUE naming the record; repeat for a composite key   required, or --sample
 --sample       accession or id of a sample of the Colligo study; gives the key field sample
 --null         FIELD to set to a real NULL; repeatable
+--input        file the values were made from (§9); repeatable
+--input-result TABLE:FIELD=VALUE, a record the values were made from (§9); repeatable
+--input-field  FIELD the inputs after this flag belong to, instead of every field; repeatable
 --insert-only  key_already_exists if the record exists
 --update-only  key_not_found if the record does not exist
 --busy-timeout milliseconds to wait for a lock; default 5000, must be positive
@@ -553,7 +583,7 @@ scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-
 
 `FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db` or `--table`; neither `--key` nor `--sample`; an empty `--sample`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key, `--key sample=S` with `--sample` included; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
 
 `--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3), so naming a sample either way is one record. The match is exact: accessions differ by one digit, so there is no suggestion, only the number of samples and one accession as an example. A sample that is not there is `unknown_sample` (exit 3), and a database without a Colligo study is `colligo_required` (exit 2); neither writes anything.
 
@@ -728,7 +758,7 @@ ERROR [<typed_code>]: <main message>
 → <context, line of the error, suggestion>
 ```
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`.
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 

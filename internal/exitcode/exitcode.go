@@ -52,6 +52,7 @@ const (
 	CodeFileExists         = "file_exists"
 	CodeModuleNotFound     = "module_not_found"
 	CodeMetricsSkipped     = "metrics_skipped"
+	CodeInputUnverified    = "input_unverified"
 )
 
 type Error struct {

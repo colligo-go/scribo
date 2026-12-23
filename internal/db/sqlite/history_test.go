@@ -162,6 +162,7 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 			return err
 		},
 		"ResolveSample": func(ctx context.Context) error { _, err := backend.ResolveSample(ctx, "SRR0000001"); return err },
+		"FileAt":        func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
 		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
 		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
 		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },

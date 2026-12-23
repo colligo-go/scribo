@@ -295,3 +295,18 @@ func hasInvalidUTF8(key db.Key) bool {
 	}
 	return false
 }
+
+func TestResultRootIsTheArrayOfTheContract(t *testing.T) {
+	for _, tt := range []struct {
+		table, recordKey string
+		id               int64
+		want             string
+	}{
+		{"rnaseq_qc", `[["sample","S1"]]`, 42, `["rnaseq_qc",[["sample","S1"]],42]`},
+		{`a "b" <&>`, `[["sample","S<1>&"],["x",null]]`, 0, `["a \"b\" <&>",[["sample","S<1>&"],["x",null]],0]`},
+	} {
+		if got, err := ResultRoot(tt.table, tt.recordKey, tt.id); got != tt.want || err != nil {
+			t.Errorf("ResultRoot(%q, %q, %d) = %s, %v, want %s", tt.table, tt.recordKey, tt.id, got, err, tt.want)
+		}
+	}
+}

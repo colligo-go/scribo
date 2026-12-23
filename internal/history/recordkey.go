@@ -41,12 +41,20 @@ func RecordKey(columns map[string]db.Column, key db.Key) (string, error) {
 		pairs = append(pairs, []any{name, value.Raw})
 	}
 
+	return encode(pairs)
+}
+
+func ResultRoot(table, recordKey string, lastID int64) (string, error) {
+	return encode([]any{table, json.RawMessage(recordKey), lastID})
+}
+
+func encode(value any) (string, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(pairs); err != nil {
+	if err := encoder.Encode(value); err != nil {
 		return "", exitcode.New(exitcode.System, exitcode.CodeInternal,
-			"cannot encode record key: "+err.Error(), "")
+			"cannot encode a record: "+err.Error(), "")
 	}
 	return strings.TrimSuffix(buffer.String(), "\n"), nil
 }

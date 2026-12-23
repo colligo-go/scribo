@@ -74,3 +74,34 @@ func FuzzParseAt(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseResult(f *testing.F) {
+	for _, seed := range []string{
+		"qc:sample=S1", `qc:[["replicate","1"],["sample","S1"]]`, `qc:[["sample",null]]`, `qc:[["a","1"],["a","2"]]`,
+		"qc:", ":a=b", "qc", "", "qc:=x", "qc:a=b:c=d", `qc:[["a"]]`, `qc:[[]]`, `qc:[[null,"x"]]`, `qc:[["a","1"]] x`, "qc:a=\xff",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		result, err := parseResult(text)
+		if err != nil {
+			requireTyped(t, text, err)
+			return
+		}
+		if result.Table == "" || len(result.Key) == 0 {
+			t.Fatalf("%q: parsed as %+v", text, result)
+		}
+		rest, ok := strings.CutPrefix(text, result.Table+":")
+		if !ok {
+			t.Fatalf("%q: table %q", text, result.Table)
+		}
+		if strings.HasPrefix(rest, "[[") {
+			return
+		}
+		for name, value := range result.Key {
+			if len(result.Key) != 1 || name == "" || name+"="+value.Raw != rest || value.IsNull {
+				t.Fatalf("%q: parsed as %+v", text, result)
+			}
+		}
+	})
+}

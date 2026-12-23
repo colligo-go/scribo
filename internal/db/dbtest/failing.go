@@ -90,6 +90,13 @@ func (f *Failing) ResolveSample(ctx context.Context, ref string) (string, error)
 	return f.Backend.ResolveSample(ctx, ref)
 }
 
+func (f *Failing) FileAt(ctx context.Context, path string) (db.File, bool, error) {
+	if err := f.fail("FileAt"); err != nil {
+		return db.File{}, false, err
+	}
+	return f.Backend.FileAt(ctx, path)
+}
+
 func (f *Failing) HistoryOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
 	if err := f.fail("HistoryOf"); err != nil {
 		return nil, err
@@ -174,6 +181,27 @@ func (t *failingTx) AppendHistory(ctx context.Context, table, recordKey string, 
 		return err
 	}
 	return t.Tx.AppendHistory(ctx, table, recordKey, changes, runID, at, source)
+}
+
+func (t *failingTx) CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]db.Input, error) {
+	if err := t.backend.fail("CurrentInputs"); err != nil {
+		return nil, err
+	}
+	return t.Tx.CurrentInputs(ctx, table, recordKey)
+}
+
+func (t *failingTx) AppendInputs(ctx context.Context, edges []db.InputEdge, runID int64, at time.Time) error {
+	if err := t.backend.fail("AppendInputs"); err != nil {
+		return err
+	}
+	return t.Tx.AppendInputs(ctx, edges, runID, at)
+}
+
+func (t *failingTx) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
+	if err := t.backend.fail("LastHistoryID"); err != nil {
+		return 0, err
+	}
+	return t.Tx.LastHistoryID(ctx, table, recordKey)
 }
 
 func (t *failingTx) Commit() error {
