@@ -2,6 +2,9 @@ package sqlite
 
 import (
 	"context"
+	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,24 +106,39 @@ func TestTableNameWithQuoteCharacter(t *testing.T) {
 }
 
 func TestDivergentHistoryTableIsRefused(t *testing.T) {
-	backend := newQCBackend(t, qcDDL)
-	if _, err := backend.db.Exec(`CREATE TABLE rnaseq_qc_history (id INTEGER)`); err != nil {
-		t.Fatal(err)
-	}
-	var path string
-	if err := backend.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
-		t.Fatal(err)
-	}
-	before := schemaSnapshot(t, path)
+	ddl := historyDDL("rnaseq_qc")
+	reference := "REFERENCES tool_runs(id)"
+	for name, variant := range map[string]struct{ ddl, mention string }{
+		"another table":           {"CREATE TABLE rnaseq_qc_history (id INTEGER)", "column run_id is missing"},
+		"no link to the runs":     {strings.Replace(ddl, reference, "", 1), "it has 0 foreign keys, expected 1"},
+		"erased along with a run": {strings.Replace(ddl, reference, reference+" ON DELETE CASCADE", 1), "foreign key on run_id differs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if variant.ddl == ddl {
+				t.Fatal("variant is identical to the DDL of the history")
+			}
+			backend := newQCBackend(t, qcDDL)
+			if _, err := backend.db.Exec(variant.ddl); err != nil {
+				t.Fatal(err)
+			}
+			var path string
+			if err := backend.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+				t.Fatal(err)
+			}
+			before := schemaSnapshot(t, path)
 
-	err := backend.EnsureHistoryTable(context.Background(), "rnaseq_qc")
+			err := backend.EnsureHistoryTable(context.Background(), "rnaseq_qc")
 
-	domain := requireCode(t, err, exitcode.Database, "contract_mismatch")
-	if domain != nil && !strings.Contains(domain.Message, "SPEC §4") {
-		t.Errorf("message %q does not cite SPEC §4", domain.Message)
-	}
-	if after := schemaSnapshot(t, path); after != before {
-		t.Errorf("schema changed:\nbefore %s\nafter  %s", before, after)
+			domain := requireCode(t, err, exitcode.Database, "contract_mismatch")
+			for _, want := range []string{"SPEC §4", variant.mention} {
+				if !strings.Contains(domain.Message, want) {
+					t.Errorf("message %q does not mention %q", domain.Message, want)
+				}
+			}
+			if after := schemaSnapshot(t, path); after != before {
+				t.Errorf("schema changed:\nbefore %s\nafter  %s", before, after)
+			}
+		})
 	}
 }
 
@@ -132,14 +150,46 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 	}
 	defer tx.Rollback()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	start := time.Now()
-	_, err = backend.TableExists(ctx, "rnaseq_qc")
-
-	requireCode(t, err, exitcode.System, "internal")
-	if time.Since(start) > time.Second {
-		t.Error("TableExists did not return at once")
+	calls := map[string]func(ctx context.Context) error{
+		"TableExists":          func(ctx context.Context) error { _, err := backend.TableExists(ctx, "rnaseq_qc"); return err },
+		"Tables":               func(ctx context.Context) error { _, err := backend.Tables(ctx); return err },
+		"Columns":              func(ctx context.Context) error { _, err := backend.Columns(ctx, "rnaseq_qc"); return err },
+		"UniqueKeys":           func(ctx context.Context) error { _, err := backend.UniqueKeys(ctx, "rnaseq_qc"); return err },
+		"EnsureContractTables": func(ctx context.Context) error { return backend.EnsureContractTables(ctx) },
+		"EnsureHistoryTable":   func(ctx context.Context) error { return backend.EnsureHistoryTable(ctx, "rnaseq_qc") },
+		"SelectRows": func(ctx context.Context) error {
+			_, err := backend.SelectRows(ctx, "rnaseq_qc", nil, []string{"note"}, 0)
+			return err
+		},
+		"BeginTx":      func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
+		"HistoryOf":    func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
+		"RecordExists": func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"Runs":         func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
+		"LastRowOfRun": func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
+		"BeginRun":     func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
+		"EndRun":       func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
+	}
+	methods := reflect.TypeFor[db.Backend]()
+	for i := range methods.NumMethod() {
+		name := methods.Method(i).Name
+		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings"}, name) {
+			continue
+		}
+		call, ok := calls[name]
+		if !ok {
+			t.Errorf("%s is not in the test: does it return at once while a transaction is open?", name)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		err := call(ctx)
+		if ctx.Err() != nil {
+			t.Errorf("%s waited for the transaction", name)
+		}
+		cancel()
+		var domain *exitcode.Error
+		if !errors.As(err, &domain) || domain.Code != "internal" {
+			t.Errorf("%s = %v, want an internal error", name, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)

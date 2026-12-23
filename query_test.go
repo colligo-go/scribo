@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -307,6 +309,38 @@ func requireOnlyEntries(t *testing.T, dir string, want ...string) {
 	}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("%s holds %v, want %v", dir, names, want)
+	}
+}
+
+func TestExportGivesTheFileThePermissionsOfTheUmask(t *testing.T) {
+	t.Parallel()
+	path := readingDB(t)
+	for umask, want := range map[string]fs.FileMode{"077": 0o600, "027": 0o640, "002": 0o664} {
+		out := filepath.Join(t.TempDir(), "qc.tsv")
+		export := func(extra ...string) {
+			args := append([]string{"-c", `umask "$0" && exec "$@"`, umask, binaryPath,
+				"export", "--db", path, "--table", "rnaseq_qc", "--out", out}, extra...)
+			if output, err := exec.Command("sh", args...).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, output)
+			}
+		}
+		requireMode := func(want fs.FileMode, when string) {
+			info, err := os.Stat(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != want {
+				t.Errorf("umask %s, %s: permissions %v, want %v", umask, when, got, want)
+			}
+		}
+
+		export()
+		requireMode(want, "new file")
+		if err := os.Chmod(out, 0o604); err != nil {
+			t.Fatal(err)
+		}
+		export("--overwrite")
+		requireMode(0o604, "overwritten file")
 	}
 }
 

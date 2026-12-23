@@ -19,7 +19,7 @@ func (b *Backend) HistoryOf(ctx context.Context, table, recordKey, field string)
 }
 
 func (b *Backend) historyOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
-	exists, err := b.tableExists(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
 	if err != nil || !exists {
 		return nil, err
 	}
@@ -108,23 +108,16 @@ func (b *Backend) Runs(ctx context.Context, ids []int64) (map[int64]db.RunInfo, 
 	return runs, translate(rows.Err())
 }
 
-func (b *Backend) LastRowOfRun(ctx context.Context, table string, runID int64) (db.HistoryRow, bool, error) {
+func (b *Backend) LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error) {
 	if err := b.guard(); err != nil {
-		return db.HistoryRow{}, false, err
+		return 0, false, err
 	}
-	exists, err := b.tableExists(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
 	if err != nil || !exists {
-		return db.HistoryRow{}, false, err
+		return 0, false, err
 	}
-	var row db.HistoryRow
+	var id sql.NullInt64
 	err = b.db.QueryRowContext(ctx,
-		fmt.Sprintf(`SELECT id, run_id, changed_at FROM %s WHERE run_id = ? ORDER BY changed_at DESC, id DESC LIMIT 1`,
-			quoteIdent(historyTableName(table))), runID).Scan(&row.ID, &row.RunID, &row.ChangedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.HistoryRow{}, false, nil
-	}
-	if err != nil {
-		return db.HistoryRow{}, false, translate(err)
-	}
-	return row, true, nil
+		fmt.Sprintf(`SELECT max(id) FROM %s WHERE run_id = ?`, quoteIdent(historyTableName(table))), runID).Scan(&id)
+	return id.Int64, id.Valid, translate(err)
 }

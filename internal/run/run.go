@@ -91,7 +91,12 @@ func ArgvShape(commandPath string, flagNames []string, positional int) string {
 const endRunTimeout = 5 * time.Second
 
 func EndContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), endRunTimeout)
+	endCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(endRunTimeout, cancel) })
+	return endCtx, func() {
+		stop()
+		cancel()
+	}
 }
 
 func Interrupted(ctx context.Context, err error) error {

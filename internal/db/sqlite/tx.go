@@ -93,7 +93,11 @@ func keyPredicate(table string, byName map[string]db.Column, key db.Key) (string
 		if err != nil {
 			return "", nil, err
 		}
-		terms = append(terms, quoteIdent(name)+" IS ?")
+		term := quoteIdent(name) + " IS ?"
+		if column.Collation != "" {
+			term += " COLLATE " + quoteIdent(column.Collation)
+		}
+		terms = append(terms, term)
 		args = append(args, bound)
 	}
 	return strings.Join(terms, " AND "), args, nil
@@ -305,7 +309,7 @@ func (t *Tx) insert(ctx context.Context, table string, byName map[string]db.Colu
 }
 
 func (t *Tx) ProjectedRow(ctx context.Context, table string, recordKey string) (db.Row, error) {
-	exists, err := t.owner.tableExists(ctx, t.tx, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
 	if err != nil {
 		return nil, err
 	}

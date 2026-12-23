@@ -32,7 +32,7 @@ func translate(err error) error {
 	case resultBusy, resultLocked:
 		return exitcode.New(exitcode.System, exitcode.CodeDBBusy,
 			driverErr.Error(),
-			"another process holds the write lock; raise --busy-timeout or spool (SPEC §13)")
+			"another process is writing to the database; a longer --busy-timeout waits for it")
 	case resultConstraint:
 		return exitcode.New(exitcode.Data, exitcode.CodeConstraintFailed, driverErr.Error(), "")
 	case resultReadOnly, resultPerm, resultCantOpen:

@@ -7,7 +7,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
-	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -31,14 +30,13 @@ type LogResult struct {
 
 func Log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
 	result, err := log(ctx, backend, req, warn)
-	return result, run.Interrupted(ctx, err)
+	return result, finish(ctx, backend, err)
 }
 
 func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout}); err != nil {
+	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
 		return LogResult{}, err
 	}
-	defer backend.Close()
 	for _, warning := range backend.Warnings() {
 		warn(warning)
 	}
@@ -65,11 +63,19 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 	if err != nil {
 		return LogResult{}, err
 	}
-	recordKey, err := history.RecordKey(key)
+	recordKey, err := history.RecordKey(columns, key)
 	if err != nil {
 		return LogResult{}, err
 	}
 
+	var lastOfRun int64
+	wroteHere := true
+	if req.AtRun > 0 {
+		lastOfRun, wroteHere, err = backend.LastRowOfRun(ctx, req.Table, req.AtRun)
+		if err != nil {
+			return LogResult{}, err
+		}
+	}
 	rows, err := backend.HistoryOf(ctx, req.Table, recordKey, req.Field)
 	if err != nil {
 		return LogResult{}, err
@@ -87,16 +93,11 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 
 	result := LogResult{Rows: rows}
 	switch {
+	case !wroteHere:
+		return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
+			fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
 	case req.AtRun > 0:
-		last, found, err := backend.LastRowOfRun(ctx, req.Table, req.AtRun)
-		if err != nil {
-			return LogResult{}, err
-		}
-		if !found {
-			return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
-				fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
-		}
-		result.State, result.Approximate = history.StateAt(rows, history.Cutoff{ChangedAt: last.ChangedAt, ID: last.ID})
+		result.State, result.Approximate = history.StateAt(rows, history.AtRow(lastOfRun))
 	case req.At != "":
 		result.State, result.Approximate = history.StateAt(rows, history.AtMoment(req.At))
 	}

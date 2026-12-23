@@ -14,9 +14,9 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
-func localFS(string) (FSInfo, error) { return FSInfo{Name: "ext4"}, nil }
+func localFS(string) (FSInfo, error) { return FSInfo{Name: "ext4", Local: true}, nil }
 
-func networkFS(string) (FSInfo, error) { return FSInfo{Name: "nfs4", Network: true}, nil }
+func networkFS(string) (FSInfo, error) { return FSInfo{Name: "nfs"}, nil }
 
 func newDatabaseFile(t *testing.T) string {
 	t.Helper()
@@ -105,8 +105,8 @@ func TestOpenNetworkFilesystemUsesDelete(t *testing.T) {
 	if len(warnings) != 1 {
 		t.Fatalf("Warnings() = %v, want exactly one", warnings)
 	}
-	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message, "nfs4") {
-		t.Errorf("warning = %+v, want code network_filesystem naming nfs4", warnings[0])
+	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message, "nfs") {
+		t.Errorf("warning = %+v, want code network_filesystem naming nfs", warnings[0])
 	}
 }
 
@@ -136,6 +136,26 @@ func TestOpenWalDatabaseMovedToNetworkFilesystem(t *testing.T) {
 		if _, err := os.Stat(path + suffix); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s left behind after Close: %v", suffix, err)
 		}
+	}
+}
+
+func TestOpenLooksAtTheFilesystemOfTheFileBehindASymbolicLink(t *testing.T) {
+	path := newDatabaseFile(t)
+	scratch, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "study.db")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := openBackend(t, link, func(dir string) (FSInfo, error) {
+		return FSInfo{Name: "lustre", Local: dir != scratch}, nil
+	}, db.OpenOptions{})
+
+	if got := pragma(t, backend, "journal_mode"); got != "delete" {
+		t.Errorf("journal_mode = %q, want delete: only the link is on a local filesystem", got)
 	}
 }
 
@@ -267,7 +287,7 @@ func TestTableExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for table, want := range map[string]bool{"results": true, "nope": false} {
+	for table, want := range map[string]bool{"results": true, "nope": false, "RESULTS": false} {
 		got, err := backend.TableExists(context.Background(), table)
 		if err != nil {
 			t.Fatalf("TableExists(%q): %v", table, err)

@@ -314,6 +314,7 @@ func TestUpsertRefusesReservedTables(t *testing.T) {
 		for _, table := range []string{
 			"tool_runs", "samples", "files", "facts", "result_inputs", "input_signals",
 			"rnaseq_qc_history", "sqlite_master", "TOOL_RUNS",
+			"experiments", "schema_migrations", "Sources",
 		} {
 			t.Run(table, func(t *testing.T) {
 				t.Parallel()

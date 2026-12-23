@@ -1,6 +1,6 @@
 package contract
 
-const Version = 2
+const Version = 3
 
 const ToolRunsDDL = `CREATE TABLE IF NOT EXISTS tool_runs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -17,3 +17,10 @@ const ToolRunsDDL = `CREATE TABLE IF NOT EXISTS tool_runs (
     ended_at         TEXT,
     exit_code        INTEGER
 ) STRICT;`
+
+var ColligoTables = []string{
+	"chipseq_samples", "derived_files", "derived_parents", "discrepancies", "experiment_references",
+	"experiments", "facts", "file_events", "file_groups", "files", "raw_responses", "reference_assets",
+	"rnaseq_samples", "samples", "schema_migrations", "singlecell_samples", "sources", "study_meta",
+	"tabular_samples",
+}

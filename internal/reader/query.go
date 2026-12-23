@@ -25,7 +25,14 @@ type QueryResult struct {
 
 func Query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(exitcode.Warning)) (QueryResult, error) {
 	result, err := query(ctx, backend, req, warn)
-	return result, run.Interrupted(ctx, err)
+	return result, finish(ctx, backend, err)
+}
+
+func finish(ctx context.Context, backend db.Backend, err error) error {
+	if closeErr := backend.Close(); closeErr != nil {
+		err = closeErr
+	}
+	return run.Interrupted(ctx, err)
 }
 
 func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(exitcode.Warning)) (QueryResult, error) {
@@ -33,10 +40,9 @@ func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(
 	if err != nil {
 		return QueryResult{}, err
 	}
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout}); err != nil {
+	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
 		return QueryResult{}, err
 	}
-	defer backend.Close()
 	for _, warning := range backend.Warnings() {
 		warn(warning)
 	}

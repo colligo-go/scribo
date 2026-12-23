@@ -66,7 +66,11 @@ Decision: validation of table, columns and coercion outside the transaction. `Se
 
 ### Journal mode depends on the filesystem, and is detected
 
-In HPC, shared scratch is almost always NFS, Lustre or GPFS, and WAL on a network filesystem is silent corruption. `statfs` on opening: local → WAL; network → DELETE with a warning. The rule holds the same in Colligo, per `CONTRACT.md` §2 — a shared database protected by one tool and corrupted by the other is not protected.
+In HPC, shared scratch is almost always NFS, Lustre or GPFS, and WAL on a network filesystem is silent corruption. `statfs` on opening: local → WAL; anything else → DELETE with a warning. The rule holds the same in Colligo, per `CONTRACT.md` §2 — a shared database protected by one tool and corrupted by the other is not protected.
+
+The list names the local filesystems. It used to name the network ones, and CephFS and BeeGFS were not on it, so a database there opened in WAL without a word. A list of what is dangerous is wrong on the day something new appears; a list of what is safe is only slower.
+
+Reading is where a study spends most of its life, and a finished study is often archived as read-only. `query` used to turn every database into WAL before reading it, so it changed a file it had no business changing, and an archive did not open at all. Now a reading command takes the database as it finds it.
 
 ### Spool: the value is the atomic merge with history
 
@@ -88,9 +92,13 @@ The shell removes quotes before the program sees the argument: `FIELD="null"` an
 
 `k=v,k2=v2` collides when a value contains `,` or `=`: different records, same history key. The canonical key becomes a JSON array of pairs ordered by field name, `[["accession","ENCFF001"],["replicate","1"]]`, serialised without spaces. Injective by construction.
 
+Injective is half of it: one row must also have one key. SQLite decides which rows are the same by the collation and the stored type of the unique key, so under `NOCASE` `S1` and `s1` are one row, and its history split in two, with a reconciliation of a change nobody had made. The key is therefore folded by the rules of the unique key before it is encoded (`SPEC.md` §4). Reading the text back from the stored row would also give one key, until someone corrects the case of a sample outside Scribo, or deletes the row and writes it again; the folded key survives both. The fold is to upper case because accessions are written in it. A column that would turn `0012` into 12 is refused, not folded: there the two spellings are two samples and it is the table that is wrong.
+
 ### Provenance per value
 
-`upsert --input file` stores edges in `result_inputs`: the record, or the field, depends on that file's BLAKE3 root. If the file is under Colligo's custody, the root comes from `files`; if not, Scribo computes it itself, in a single read. The root is the BLAKE3 hash of the whole file, the same value Colligo stores, so the two match without sharing code; a test compares Scribo's root with one written by Colligo. No value needs provenance, but whoever declares it gains invalidation and invariants.
+`upsert --input file` stores edges in `result_inputs`: each field of the write depends on that file's BLAKE3 root. If the file is under Colligo's custody, the root comes from `files`; if not, Scribo computes it itself, in a single read. The root is the BLAKE3 hash of the whole file, the same value Colligo stores, so the two match without sharing code; a test compares Scribo's root with one written by Colligo. No value needs provenance, but whoever declares it gains invalidation and invariants.
+
+The last inputs declared for a field are the ones that count. In the first design the edges only added up, so a sample processed again from the new FASTQ kept its edge to the old one and stayed stale for ever. A result used as an input is stored with the `id` of its last history row, so that what was built on it becomes stale when that result changes, and not only when a file at the start of the chain does. The `id` and not the time, because two nodes of a cluster do not share a clock and ids grow in the order of the commits.
 
 ### Staleness is reachability
 

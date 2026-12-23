@@ -24,6 +24,8 @@ func TestUniqueKeys(t *testing.T) {
 		{"composite integer primary key is no alias", []string{`CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY(a, b))`}, "[[a b]]"},
 		{"plain index is not unique", []string{`CREATE TABLE t (x TEXT)`, `CREATE INDEX t_x ON t(x)`}, "[]"},
 		{"nothing", []string{`CREATE TABLE t (x TEXT, y TEXT)`}, "[]"},
+		{"index that compares a column in another way than the key before it", []string{`CREATE TABLE t (x TEXT UNIQUE, y TEXT)`, `CREATE UNIQUE INDEX t_xy ON t(x COLLATE NOCASE, y)`}, "[[x]]"},
+		{"column with a collation of its own", []string{`CREATE TABLE t (x TEXT, y TEXT COLLATE NOCASE, UNIQUE(x), UNIQUE(y, x))`}, "[[x] [x y]]"},
 		{"same set twice is listed once", []string{`CREATE TABLE t (x TEXT, UNIQUE(x))`, `CREATE UNIQUE INDEX t_x ON t(x)`}, "[[x]]"},
 	}
 	for _, tt := range tests {
@@ -54,5 +56,33 @@ func TestUniqueKeysUseTheSpellingOfTheTable(t *testing.T) {
 
 	if err != nil || fmt.Sprint(keys) != "[[Replicate Sample]]" {
 		t.Errorf("UniqueKeys = %v, %v, want [[Replicate Sample]]", keys, err)
+	}
+}
+
+func TestColumnsCarryTheCollationOfTheirUniqueKey(t *testing.T) {
+	backend := newQCBackend(t, `CREATE TABLE t (a TEXT COLLATE nocase, b TEXT, c TEXT, d TEXT COLLATE NOCASE, UNIQUE(a, b))`)
+	for _, statement := range []string{
+		`CREATE UNIQUE INDEX t_c ON t(c COLLATE rtrim)`,
+		`CREATE UNIQUE INDEX t_later ON t(b COLLATE NOCASE, d)`,
+		`CREATE UNIQUE INDEX t_expression ON t(lower(d), d)`,
+		`CREATE UNIQUE INDEX t_partial ON t(d) WHERE d IS NOT NULL`,
+		`CREATE INDEX t_plain ON t(d)`,
+	} {
+		if _, err := backend.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	columns, err := backend.Columns(context.Background(), "t")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, column := range columns {
+		got[column.Name] = column.Collation
+	}
+	if want := "map[a:NOCASE b:BINARY c:RTRIM d:]"; fmt.Sprint(got) != want {
+		t.Errorf("collations = %v, want %s", got, want)
 	}
 }

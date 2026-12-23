@@ -77,7 +77,7 @@ func FromTSV(name string, r io.Reader, keys []string) (db.TableDefinition, error
 	columns := make([]db.ColumnDefinition, len(header))
 	for i, name := range header {
 		columns[i] = db.ColumnDefinition{Name: name, Type: kinds[i], NotNull: isKey[name]}
-		if kinds[i] == "" {
+		if kinds[i] == "" || isKey[name] {
 			columns[i].Type = multiqc.TypeText
 		}
 	}
@@ -100,10 +100,19 @@ func widen(current, cell string) string {
 	if cell == "" || current == multiqc.TypeText {
 		return current
 	}
-	if _, err := db.Coerce(realColumn, db.Value{Raw: cell}); err != nil {
+	if _, err := db.Coerce(realColumn, db.Value{Raw: cell}); err != nil || !realKeepsDigits(cell) {
 		return multiqc.TypeText
 	}
 	return multiqc.TypeReal
+}
+
+func realKeepsDigits(cell string) bool {
+	digits := strings.TrimLeft(cell, "+-")
+	if strings.Trim(digits, "0123456789") != "" {
+		return true
+	}
+	canonical, err := db.Canonical(realColumn, db.Value{Raw: digits})
+	return err == nil && canonical.Raw == digits
 }
 
 func containsExactly(list []string, text string) bool {

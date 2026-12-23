@@ -100,7 +100,7 @@ func TestSchemaFromTSV(t *testing.T) {
 
 	want := `CREATE TABLE "rnaseq_qc" (
   "sample" TEXT NOT NULL,
-  "replicate" REAL NOT NULL,
+  "replicate" TEXT NOT NULL,
   "Alignment_Rate" REAL,
   "Mapped_Reads" REAL,
   "note" TEXT,
@@ -113,6 +113,57 @@ func TestSchemaFromTSV(t *testing.T) {
 	path := newDB(t, got.Stdout)
 	if keys := fmt.Sprint(uniqueKeysOf(t, path, "rnaseq_qc")); keys != "[[replicate sample]]" {
 		t.Errorf("unique keys = %s", keys)
+	}
+}
+
+func TestSchemaFromTSVKeepsIdentifiersThatLookLikeNumbers(t *testing.T) {
+	t.Parallel()
+	tsv := writeTemp(t, "results.tsv", "sample\tbarcode\tcell_id\tsigned\tdelta\treads\n"+
+		"0012\t0007\t9007199254740993\t-01\t-0\t9007199254740992\n"+
+		"12\t8\t1\t2\t+0.50\t0\n")
+
+	got := runScribo(t, "schema", "--from", tsv, "--table", "rnaseq_qc", "--key", "sample")
+
+	want := `CREATE TABLE "rnaseq_qc" (
+  "sample" TEXT NOT NULL,
+  "barcode" TEXT,
+  "cell_id" TEXT,
+  "signed" TEXT,
+  "delta" REAL,
+  "reads" REAL,
+  UNIQUE ("sample")
+) STRICT;
+`
+	if got.ExitCode != 0 || got.Stderr != "" || got.Stdout != want {
+		t.Fatalf("exit %d, stderr %q, stdout:\n%s", got.ExitCode, got.Stderr, got.Stdout)
+	}
+	path := newDB(t, got.Stdout)
+	requireSuccess(t, upsert(t, path, "--key", "sample=0012", "barcode=0007", "reads=1"))
+	requireSuccess(t, upsert(t, path, "--key", "sample=12", "barcode=8", "reads=2"))
+	if rows := fmt.Sprint(query(t, path, "SELECT sample, barcode, reads FROM rnaseq_qc ORDER BY sample")); rows != "[[0012 0007 1] [12 8 2]]" {
+		t.Errorf("rows = %s, want the two samples as they were written", rows)
+	}
+}
+
+func TestSchemaNeverGivesANumericTypeToAKey(t *testing.T) {
+	t.Parallel()
+	tsv := writeTemp(t, "first_batch.tsv", "sample\treads\n12\t5\n13\t6\n")
+
+	got := runScribo(t, "schema", "--from", tsv, "--table", "rnaseq_qc", "--key", "sample")
+
+	if got.ExitCode != 0 || !strings.Contains(got.Stdout, `"sample" TEXT NOT NULL`) || !strings.Contains(got.Stdout, `"reads" REAL`) {
+		t.Errorf("exit %d, stdout:\n%s", got.ExitCode, got.Stdout)
+	}
+}
+
+func TestSchemaHelpDescribesTheTypesItGives(t *testing.T) {
+	t.Parallel()
+	got := runScribo(t, "schema", "--help")
+
+	for _, want := range []string{"the --key columns are\nTEXT NOT NULL", "A column is REAL when every value is a number and TEXT otherwise", "No column is INTEGER"} {
+		if got.ExitCode != 0 || !strings.Contains(got.Stdout, want) {
+			t.Errorf("exit %d, help does not say %q", got.ExitCode, want)
+		}
 	}
 }
 

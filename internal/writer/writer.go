@@ -122,7 +122,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch) (plan, error)
 				return plan{}, inRecord(record, name, err)
 			}
 		}
-		recordKey, err := history.RecordKey(canonicalKey)
+		recordKey, err := history.RecordKey(byName, canonicalKey)
 		if err != nil {
 			return plan{}, inRecord(record, "", err)
 		}

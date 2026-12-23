@@ -116,6 +116,26 @@ func TestLogAtRunCutsByIDWithinOneMoment(t *testing.T) {
 	}
 }
 
+func TestLogAtRunFollowsTheCommitsAndNotTheClocks(t *testing.T) {
+	t.Parallel()
+	for name, clock := range map[string]string{"ahead": "2999-01-01T00:00:00.000Z", "behind": "2000-01-01T00:00:00.000Z"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := newDB(t, qcTable)
+			requireSuccess(t, upsertS1(t, path, "Mapped_Reads=1"))
+			requireSuccess(t, upsert(t, path, "--key", "sample=S2", "--key", "replicate=1", "Mapped_Reads=7"))
+			mustExec(t, path, "UPDATE rnaseq_qc_history SET changed_at = ? WHERE run_id = 2", clock)
+			requireSuccess(t, upsertS1(t, path, "Mapped_Reads=2"))
+
+			lines := requireData(t, logS1(t, path, "--at", "run:2"))
+
+			if got := strings.Join(lines, "\n"); got != "field\tvalue\tis_null\nMapped_Reads\t1\t0" {
+				t.Errorf("state = %q, want Mapped_Reads 1: run 2 came after the first write of S1 and before the second", got)
+			}
+		})
+	}
+}
+
 func TestLogAtRunRefusals(t *testing.T) {
 	t.Parallel()
 	path := newDB(t, qcTable, `CREATE TABLE other_qc (k TEXT, v INTEGER, UNIQUE(k))`)

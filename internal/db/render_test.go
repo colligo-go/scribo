@@ -90,3 +90,37 @@ func TestCanonicalKeepsNullApartFromText(t *testing.T) {
 		t.Errorf("null = %+v, text = %+v", null, text)
 	}
 }
+
+func TestFold(t *testing.T) {
+	tests := []struct {
+		name      string
+		declare   string
+		collation string
+		raw       string
+		want      string
+	}{
+		{"no unique key", "TEXT", "", "s1 ", "s1 "},
+		{"binary", "TEXT", "BINARY", "s1 ", "s1 "},
+		{"nocase", "TEXT", "NOCASE", "s1_az{ ", "S1_AZ{ "},
+		{"nocase leaves other alphabets alone", "TEXT", "NOCASE", "é1", "é1"},
+		{"nocase of a date", "DATETIME", "NOCASE", "2026-12-23t10:00", "2026-12-23T10:00"},
+		{"nocase of a number", "REAL", "NOCASE", "1e+21", "1e+21"},
+		{"rtrim", "TEXT", "RTRIM", " s1\t  ", " s1\t"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			folding := column(tt.declare)
+			folding.Collation = tt.collation
+			if got := Fold(folding, Value{Raw: tt.raw}); got != (Value{Raw: tt.want}) {
+				t.Errorf("Fold(%q) = %+v, want %q", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFoldOfNullStaysNull(t *testing.T) {
+	null := Value{Raw: "ignored", IsNull: true}
+	if got := Fold(Column{DeclaredType: "TEXT", Affinity: "TEXT", Collation: "NOCASE"}, null); got != null {
+		t.Errorf("Fold(NULL) = %+v, want it untouched", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -17,8 +18,8 @@ var _ db.Backend = (*Backend)(nil)
 
 type Backend struct {
 	db          *sql.DB
-	fs          FSInfo
 	journalMode string
+	archive     *archive
 	warnings    []exitcode.Warning
 	detect      func(string) (FSInfo, error)
 	txOpen      bool
@@ -36,24 +37,17 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if err != nil {
 		return classifyFileError(err, path)
 	}
-	if _, err := os.Stat(absPath); err != nil {
-		return classifyFileError(err, absPath)
-	}
-	info, err := b.detect(filepath.Dir(absPath))
+	file, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
-
-	b.fs = info
-	b.journalMode = "wal"
-	b.warnings = nil
-	if info.Network {
-		b.journalMode = "delete"
-		b.warnings = append(b.warnings, exitcode.Warning{
-			Code:    exitcode.CodeNetworkFilesystem,
-			Message: fmt.Sprintf("database on %s: journal mode DELETE instead of WAL", info.Name),
-			Context: "WAL on a network filesystem corrupts in silence; concurrent writers should spool and use upsert --batch (SPEC §13)",
-		})
+	filesystem, err := b.detect(filepath.Dir(file))
+	if err != nil {
+		return classifyFileError(err, absPath)
+	}
+	access, err := b.resolveAccess(file, filesystem, opts.ReadOnly)
+	if err != nil {
+		return err
 	}
 
 	busyTimeout := opts.BusyTimeout
@@ -61,7 +55,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 		busyTimeout = defaultBusyTimeoutMS
 	}
 
-	handle, err := sql.Open("sqlite", buildDSN(absPath, b.journalMode, busyTimeout))
+	handle, err := sql.Open("sqlite", buildDSN(file, access, busyTimeout))
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
@@ -92,6 +86,45 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	return nil
 }
 
+func (b *Backend) resolveAccess(file string, filesystem FSInfo, readOnly bool) (url.Values, error) {
+	b.archive, b.warnings = nil, nil
+	b.journalMode = "delete"
+	if filesystem.Local {
+		b.journalMode = "wal"
+	}
+	if readOnly {
+		info, err := os.Stat(file)
+		if err != nil {
+			return nil, classifyFileError(err, file)
+		}
+		stored, err := storedJournalMode(file)
+		if err != nil {
+			return nil, classifyFileError(err, file)
+		}
+		frozen := stored == "wal" && cannotBeWritten(file)
+		switch {
+		case frozen && !hasPendingWAL(file):
+			b.journalMode, b.archive = stored, &archive{path: file, info: info}
+			return url.Values{"mode": {"ro"}, "immutable": {"1"}}, nil
+		case filesystem.Local:
+			b.journalMode = stored
+			return url.Values{"mode": {"rw"}}, nil
+		case frozen:
+			return nil, exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
+				fmt.Sprintf("%s-wal holds changes that are not in the database yet, and reading them on %s needs permission to write", filepath.Base(file), filesystem.Name),
+				"copy the database and its -wal file to a local directory and read the copy")
+		}
+	}
+	if !filesystem.Local {
+		b.warnings = append(b.warnings, exitcode.Warning{
+			Code:    exitcode.CodeNetworkFilesystem,
+			Message: fmt.Sprintf("database on %s, not a filesystem known to be local: journal mode DELETE instead of WAL", filesystem.Name),
+			Context: "WAL corrupts a database that two machines open; if many jobs write at once, give them a longer --busy-timeout",
+		})
+	}
+	return url.Values{"mode": {"rw"}, "_journal_mode": {b.journalMode}}, nil
+}
+
 func withPath(err *exitcode.Error, path string) *exitcode.Error {
 	if err.Context != "" {
 		return err
@@ -105,6 +138,9 @@ func (b *Backend) Close() error {
 	}
 	err := b.db.Close()
 	b.db = nil
+	if err == nil && b.archive != nil {
+		err = b.archive.unchanged()
+	}
 	return translate(err)
 }
 
@@ -120,7 +156,10 @@ func (b *Backend) TableExists(ctx context.Context, table string) (bool, error) {
 	if err := b.guard(); err != nil {
 		return false, err
 	}
-	return b.tableExists(ctx, b.db, table)
+	var found int
+	err := b.db.QueryRowContext(ctx,
+		"SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", table).Scan(&found)
+	return found == 1, translate(err)
 }
 
 func (b *Backend) Tables(ctx context.Context) ([]string, error) {
@@ -153,7 +192,7 @@ func (b *Backend) guard() error {
 	return nil
 }
 
-func (b *Backend) tableExists(ctx context.Context, q querier, table string) (bool, error) {
+func tableExistsInAnyCase(ctx context.Context, q querier, table string) (bool, error) {
 	var found int
 	err := q.QueryRowContext(ctx,
 		"SELECT 1 FROM sqlite_schema WHERE type='table' AND name = ? COLLATE NOCASE", table).Scan(&found)

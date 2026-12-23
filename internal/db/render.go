@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -55,4 +56,29 @@ func Canonical(column Column, v Value) (Value, error) {
 		return Value{}, err
 	}
 	return Render(bound)
+}
+
+// Fold turns the canonical value of a key column into the text that stands
+// for it in a record_key: two values get the same text exactly when the
+// unique key of the table takes them for the same one. A NOCASE key ignores
+// the case of ASCII letters and a RTRIM key the spaces at the end. NOCASE
+// folds to upper case, the case accessions are written in. The row keeps the
+// spelling it was written with; only the record_key is folded.
+func Fold(column Column, v Value) Value {
+	if v.IsNull || IsNumeric(column) {
+		return v
+	}
+	switch column.Collation {
+	case "NOCASE":
+		text := []byte(v.Raw)
+		for i, c := range text {
+			if 'a' <= c && c <= 'z' {
+				text[i] = c - 'a' + 'A'
+			}
+		}
+		v.Raw = string(text)
+	case "RTRIM":
+		v.Raw = strings.TrimRight(v.Raw, " ")
+	}
+	return v
 }

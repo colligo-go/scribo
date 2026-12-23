@@ -104,9 +104,9 @@ func (f *Failing) Runs(ctx context.Context, ids []int64) (map[int64]db.RunInfo, 
 	return f.Backend.Runs(ctx, ids)
 }
 
-func (f *Failing) LastRowOfRun(ctx context.Context, table string, runID int64) (db.HistoryRow, bool, error) {
+func (f *Failing) LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error) {
 	if err := f.fail("LastRowOfRun"); err != nil {
-		return db.HistoryRow{}, false, err
+		return 0, false, err
 	}
 	return f.Backend.LastRowOfRun(ctx, table, runID)
 }

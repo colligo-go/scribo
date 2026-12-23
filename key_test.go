@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,52 @@ func TestKeyOnATableWithoutUniqueKeyIsRefused(t *testing.T) {
 	}
 }
 
+func TestKeyOfACaseInsensitiveColumnIsOneRecord(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, `CREATE TABLE rnaseq_qc (sample TEXT COLLATE NOCASE, note TEXT, UNIQUE(sample))`)
+
+	requireSuccess(t, upsert(t, path, "--key", "sample=Srr1", "note=a"))
+	requireSuccess(t, upsert(t, path, "--key", "sample=SRR1", "note=b"))
+
+	if got := fmt.Sprint(query(t, path, "SELECT sample, note FROM rnaseq_qc")); got != "[[Srr1 b]]" {
+		t.Errorf("rows = %s, want the one row with its first spelling", got)
+	}
+	want := `[[[["sample","SRR1"]] NULL a scribo] [[["sample","SRR1"]] a b scribo]]`
+	if got := fmt.Sprint(query(t, path, "SELECT record_key, old_value, new_value, source FROM rnaseq_qc_history ORDER BY id")); got != want {
+		t.Errorf("history = %s, want %s", got, want)
+	}
+	got := runScribo(t, "log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=srr1")
+	if lines := requireData(t, got); len(lines) != 3 {
+		t.Errorf("log printed %q, want the header and both writes", lines)
+	}
+}
+
+func TestKeyThatSQLiteWouldTurnIntoAnotherNumberIsRefused(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, `CREATE TABLE rnaseq_qc (sample STRING, note TEXT, UNIQUE(sample))`)
+	requireSuccess(t, upsert(t, path, "--key", "sample=12", "note=a"))
+	before := snapshot(t, path, "rnaseq_qc", "rnaseq_qc_history", "tool_runs")
+
+	for given, message := range map[string]string{
+		"0012":   `sample is STRING, and SQLite would store "0012" as the number 12`,
+		"12E456": `sample is STRING, and SQLite reads "12E456" as a number too large to store`,
+	} {
+		for _, args := range [][]string{
+			{"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=" + given, "note=b"},
+			{"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=" + given},
+		} {
+			got := runScribo(t, args...)
+			requireFailure(t, got, 3, "invalid_value")
+			if !strings.Contains(got.Stderr, message+"\n→ declare the column TEXT") {
+				t.Errorf("%s: stderr = %q, want %q and the fix", args[0], got.Stderr, message)
+			}
+		}
+	}
+	if after := snapshot(t, path, "rnaseq_qc", "rnaseq_qc_history", "tool_runs"); after != before {
+		t.Errorf("state changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
 func TestRefusedNumbersExplainTheFix(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -117,6 +164,47 @@ func TestMissingTableSuggestsANearbyOne(t *testing.T) {
 	}
 	if strings.Contains(got.Stderr, "schema") {
 		t.Errorf("stderr = %q, a near match needs no hint about creating a table", got.Stderr)
+	}
+}
+
+func TestTableNameInAnotherCaseIsRefusedByEveryCommand(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, qcTable)
+	key := []string{"--key", "sample=S1", "--key", "replicate=1"}
+
+	for name, args := range map[string][]string{
+		"upsert":  append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x"}, key...),
+		"dry-run": append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x", "--dry-run"}, key...),
+		"log":     append([]string{"log", "--db", path, "--table", "RNASEQ_QC"}, key...),
+		"query":   {"query", "--db", path, "--table", "RNASEQ_QC"},
+		"export":  {"export", "--db", path, "--table", "RNASEQ_QC"},
+		"ingest":  {"ingest", "multiqc", "--db", path, "--table", "RNASEQ_QC", multiqcFixture},
+	} {
+		got := runScribo(t, args...)
+		if got.ExitCode != 2 || !strings.Contains(got.Stderr, "ERROR [table_not_found]") || !strings.Contains(got.Stderr, `→ did you mean "rnaseq_qc"?`) {
+			t.Errorf("%s: exit %d, stderr %q, want exit 2 table_not_found naming rnaseq_qc", name, got.ExitCode, got.Stderr)
+		}
+	}
+	if got := scalar(t, path, "SELECT count(*) FROM sqlite_schema WHERE name LIKE '%history%' OR name = 'tool_runs'"); got != "0" {
+		t.Errorf("tables created by a refused name = %s, want 0", got)
+	}
+}
+
+func TestHistoryTableCreatedInAnotherCaseStillWorks(t *testing.T) {
+	t.Parallel()
+	path := seeded(t)
+	mustExec(t, path, "ALTER TABLE rnaseq_qc_history RENAME TO renamed")
+	mustExec(t, path, "ALTER TABLE renamed RENAME TO RNASEQ_QC_history")
+	mustExec(t, path, "UPDATE rnaseq_qc SET note = 'edited'")
+
+	requireReconcileWarning(t, upsertS1(t, path, "note=again"), "note")
+
+	requireChain(t, path)
+	if lines := requireData(t, logS1(t, path, "--field", "note")); len(lines) != 4 {
+		t.Errorf("log printed %q, want the header and three changes", lines)
+	}
+	if got := logS1(t, path, "--field", "note", "--at", "run:1"); got.ExitCode != 0 || !strings.Contains(got.Stdout, "note\tok\t") {
+		t.Errorf("log --at run:1: exit %d, stdout %q, stderr %q, want the value of the first run", got.ExitCode, got.Stdout, got.Stderr)
 	}
 }
 

@@ -62,7 +62,7 @@ func TestStateAtARowCutsByIDWithinTheSameMoment(t *testing.T) {
 		{ID: 2, Field: "n", Source: "scribo", ChangedAt: moment, New: db.Value{Raw: "2"}},
 		{ID: 3, Field: "n", Source: "reconciled", ChangedAt: moment, New: db.Value{Raw: "3"}},
 	}
-	state, approximate := StateAt(rows, Cutoff{ChangedAt: moment, ID: 2})
+	state, approximate := StateAt(rows, AtRow(2))
 	if !reflect.DeepEqual(state, db.Row{"n": {Raw: "2"}}) || !reflect.DeepEqual(approximate, []string{"n"}) {
 		t.Errorf("state = %v, approximate = %v, want n=2 and n approximate", state, approximate)
 	}

@@ -48,7 +48,7 @@ func (b *Backend) EnsureContractTables(ctx context.Context) error {
 }
 
 func (b *Backend) checkTable(ctx context.Context, table, ddl, document string) error {
-	exists, err := b.TableExists(ctx, table)
+	exists, err := tableExistsInAnyCase(ctx, b.db, table)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func describeTable(ctx context.Context, handle *sql.DB, table string) (tableShap
 	}
 
 	err = handle.QueryRowContext(ctx,
-		`SELECT "strict" FROM pragma_table_list(?) WHERE name = ?`, table, table).Scan(&shape.strict)
+		`SELECT "strict" FROM pragma_table_list(?) WHERE name = ? COLLATE NOCASE`, table, table).Scan(&shape.strict)
 	return shape, err
 }
 

@@ -46,4 +46,8 @@ type Column struct {
 	// Declared is false when the column has no declared type, which makes
 	// numeric comparison against it unreliable.
 	Declared bool
+
+	// Collation is how the unique keys of the table compare the text of the
+	// column: BINARY, NOCASE or RTRIM. It is empty for a column in no key.
+	Collation string
 }

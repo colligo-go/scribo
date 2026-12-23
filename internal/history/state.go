@@ -1,30 +1,26 @@
 package history
 
 import (
-	"math"
 	"sort"
 
 	"github.com/colligo-go/scribo/internal/db"
 )
 
-type Cutoff struct {
-	ChangedAt string
-	ID        int64
-}
+type Cutoff func(row db.HistoryRow) bool
 
 func AtMoment(changedAt string) Cutoff {
-	return Cutoff{ChangedAt: changedAt, ID: math.MaxInt64}
+	return func(row db.HistoryRow) bool { return row.ChangedAt <= changedAt }
 }
 
-func (c Cutoff) includes(row db.HistoryRow) bool {
-	return row.ChangedAt < c.ChangedAt || (row.ChangedAt == c.ChangedAt && row.ID <= c.ID)
+func AtRow(id int64) Cutoff {
+	return func(row db.HistoryRow) bool { return row.ID <= id }
 }
 
 func StateAt(rows []db.HistoryRow, cutoff Cutoff) (db.Row, []string) {
 	state := db.Row{}
 	firstAfter := map[string]string{}
 	for _, row := range rows {
-		if cutoff.includes(row) {
+		if cutoff(row) {
 			state[row.Field] = row.New
 			continue
 		}

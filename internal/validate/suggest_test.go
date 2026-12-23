@@ -3,6 +3,8 @@ package validate
 import (
 	"strings"
 	"testing"
+
+	"github.com/colligo-go/scribo/internal/contract"
 )
 
 func TestSuggestion(t *testing.T) {
@@ -50,7 +52,11 @@ func TestEditDistanceCountsRunesNotBytes(t *testing.T) {
 }
 
 func TestReservedTables(t *testing.T) {
-	for _, name := range []string{"tool_runs", "TOOL_RUNS", "samples", "files", "facts", "result_inputs", "input_signals", "study_meta", "x_history", "X_HISTORY", "sqlite_master", "SQLITE_sequence"} {
+	reserved := []string{"tool_runs", "TOOL_RUNS", "result_inputs", "input_signals", "x_history", "X_HISTORY", "sqlite_master", "SQLITE_sequence"}
+	for _, name := range contract.ColligoTables {
+		reserved = append(reserved, name, strings.ToUpper(name))
+	}
+	for _, name := range reserved {
 		if !Reserved(name) {
 			t.Errorf("%s should be reserved", name)
 		}

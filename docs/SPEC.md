@@ -3,7 +3,7 @@
 Declarative document. For the why, see `DESIGN.md`. For everything that is shared with Colligo — database opening, `tool_runs`, `result_inputs`, `input_signals`, invariants and dependency graph —, `CONTRACT.md`, which prevails over this document in case of conflict. Implement from here.
 
 Module: `github.com/colligo-go/scribo`
-Go: the same version as Colligo, set by the `go` directive of `go.mod` (today 1.26.3), which CI uses through `go-version-file`. Raised in both repositories together, and always a release the Go team still supports.
+Go: the same version as Colligo, set by the `go` directive of `go.mod` (today 1.26.12), which CI uses through `go-version-file`. Raised in both repositories together, and always a release the Go team still supports.
 SQLite driver: `modernc.org/sqlite`.
 CLI: `github.com/spf13/cobra`.
 
@@ -107,7 +107,7 @@ type Backend interface {
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
     Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
-    LastRowOfRun(ctx context.Context, table string, runID int64) (HistoryRow, bool, error)
+    LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
 
     BeginTx(ctx context.Context) (Tx, error)
 }
@@ -124,17 +124,19 @@ type Tx interface {
 }
 ```
 
-`SelectRow` returns `false` when no record matches the key and an `ambiguous_key` error (exit 3) when two or more do: the key columns must be `UNIQUE`. It matches with `IS`, so a NULL key value matches a NULL, and it reads every column as `+"column"`: the unary plus gives the expression no declared type, so the driver does not turn the text of a `DATE`, `DATETIME` or `TIMESTAMP` column into a `time.Time` that would no longer read back as the same text. `Upsert` reads the record, writes with `INSERT` or `UPDATE`, reads it again and reports the fields whose stored text differs, ordered by field name; a record that did not exist has a NULL old value for every field. `Rollback` after `Commit` returns nil so that `defer tx.Rollback()` is safe.
+`SelectRow` returns `false` when no record matches the key and an `ambiguous_key` error (exit 3) when two or more do: the key columns must be `UNIQUE`. It matches with `IS` under the collation of the unique key, so a NULL key value matches a NULL and a `NOCASE` key finds its row in any case, and it reads every column as `+"column"`: the unary plus gives the expression no declared type, so the driver does not turn the text of a `DATE`, `DATETIME` or `TIMESTAMP` column into a `time.Time` that would no longer read back as the same text. `Upsert` reads the record, writes with `INSERT` or `UPDATE`, reads it again and reports the fields whose stored text differs, ordered by field name; a record that did not exist has a NULL old value for every field. `Rollback` after `Commit` returns nil so that `defer tx.Rollback()` is safe.
 
-`SelectRows` serves `query` and `export`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce`: a number for a numeric column, text for any other. Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
+`SelectRows` serves `query` and `export`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce` (§7). Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
 
 `HistoryOf`, `RecordExists`, `Runs` and `LastRowOfRun` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
+
+`TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
 
 While a `Tx` is open, every method of the `Backend` returns an `internal` error, because the pool holds one connection and the call would otherwise wait for ever. Every identifier that comes from the user is quoted with `quoteIdent` (double quotes, an embedded quote doubled); values always go as `?` parameters.
 
 `Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes.
 
-`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it.
+`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
 
 `BeginTx` opens `BEGIN IMMEDIATE` (`_txlock=immediate` in the DSN).
 
@@ -283,12 +285,13 @@ type Rows []Row
 
 Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=immediate`, read-back on each connection, check of the contract tables. `SetMaxOpenConns(1)` for the writing process.
 
-- The database must already exist: `Open` checks the file first (`file_not_found`, exit 4; `permission_denied`, exit 5) and the DSN carries `mode=rw`, so the driver never creates a missing file on its own.
+- The database must already exist: `Open` checks the file first (`file_not_found`, exit 4; `permission_denied`, exit 5) and the DSN carries `mode=rw`, so the driver never creates a missing file on its own. A symbolic link is followed first, and everything below is about the file it points to.
 - The DSN is a `file:` URI built with `net/url`, never by string concatenation, so a path with a space, `#`, `?` or `%` still names the right file. The PRAGMAs go in as the driver's short keys (`_busy_timeout`, `_foreign_keys`, `_journal_mode`, `_synchronous`) next to `_txlock=immediate`; the driver validates all of them before applying any, so a wrong DSN never leaves the database half converted.
 - Read-back is a connection hook registered once for the driver: on every new connection it parses the DSN it was given, runs `PRAGMA <name>` for each of the four keys present and compares. A difference is `pragma_ineffective` (exit 5), for example `PRAGMA journal_mode is memory, expected wal`. A DSN without those keys is not checked.
 - The contract tables are checked against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/contract` is the single source of truth, and a test checks that it appears verbatim in `CONTRACT.md`. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared. Only `tool_runs` is checked in Slice 1; `result_inputs` and `input_signals` arrive with Slice 3.
 - `BeginRun` and `EndRun` each run in their own transaction, so the `tool_runs` row is committed before the write it describes and survives its rollback. `EndRun` only closes an open row whose `tool` is `scribo`; anything else is an `internal` error.
-- Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. A network filesystem opens in `DELETE` and produces a `network_filesystem` warning. Linux and macOS are the only targets.
+- Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. Only a filesystem that `CONTRACT.md` §2 lists as local opens in `WAL`; any other, known to be a network or not known at all, opens in `DELETE` and produces a `network_filesystem` warning that names it. Linux and macOS are the only targets.
+- `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
 
 Then:
 
@@ -338,6 +341,8 @@ A JSON array of `[name, value]` pairs ordered by field name, without spaces, a N
 
 Injective by construction: different records never produce the same key.
 
+And one row has one `record_key`: two spellings of a key give the same text exactly when the unique key of the table takes them for the same row. The values come in canonical form (§7), and the text of a column whose unique index is not `BINARY` is folded the way that index compares it: `NOCASE` to upper case, ASCII letters only; `RTRIM` without the spaces at the end. The collation is the one of the index (`PRAGMA index_xinfo`), not of the column, because the index decides which rows can exist side by side. Only the `record_key` is folded: the row keeps the spelling of its first write. `TestARowAndARecordKeyAreTheSameThing` takes SQLite as the judge: it writes every spelling through Scribo and straight into a twin table, for each kind of column and collation, and counts rows and keys.
+
 Encoding decisions, so that the canonical form is the obvious one:
 
 - No HTML escaping: `<`, `>` and `&` are written as they are, not as `\u003c`, `\u003e` and `\u0026`. The encoder is `encoding/json` with `SetEscapeHTML(false)`, and the trailing newline it adds is removed.
@@ -352,7 +357,7 @@ Injectivity is checked by a native fuzz test (`FuzzRecordKey`): every accepted k
 
 ### The key is a unique key of the table
 
-The fields given as the key must be exactly the columns of one unique key of the data table, compared by name without regard to case: no column missing, none extra. A unique key is a `UNIQUE` constraint, a non-partial `UNIQUE` index whose columns are plain columns, or the `PRIMARY KEY` (an `INTEGER PRIMARY KEY` counts). A partial index does not guarantee uniqueness over the whole table and an index on an expression names no column, so neither is one.
+The fields given as the key must be exactly the columns of one unique key of the data table, compared by name without regard to case: no column missing, none extra. A unique key is a `UNIQUE` constraint, a non-partial `UNIQUE` index whose columns are plain columns, or the `PRIMARY KEY` (an `INTEGER PRIMARY KEY` counts). A partial index does not guarantee uniqueness over the whole table and an index on an expression names no column, so neither is one. Nor is an index that compares a column under another collation than an older unique index of the table does: a column is compared in one way, that of the oldest.
 
 - A key that is not exactly one of them → `key_mismatch`, exit 2, naming the closest unique key of the table (the one with the smallest symmetric difference; a tie goes to the first) and what is missing or extra, with its columns in alphabetical order: `the key of rnaseq_qc is (replicate, sample); replicate is missing`. With more than one unique key, the context lists them all: `unique keys: (id); (replicate, sample)`.
 - A table with no `UNIQUE` constraint and no `PRIMARY KEY` → `no_unique_key`, exit 2, suggesting one.
@@ -397,7 +402,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 `--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. With rules (§8, Slice 3) it will also report the rules evaluated.
 
-**Interruption.** `SIGINT` and `SIGTERM` (Ctrl-C, or the scheduler ending a job at its time limit) cancel the command's context. An open transaction rolls back, a run already begun is closed with `EndRun`, and the command exits 5 with `interrupted` (context: `the transaction was rolled back; nothing was written`). The `EndRun` of every failure path runs on a context detached from the cancelled one (`context.WithoutCancel`) and bounded to 5 seconds, since a cancelled context could not write the exit code. The wait for a lock held by another process (`--busy-timeout`) is cut short by the signal as well. A second signal ends the process at once; the database is still safe, since SQLite rolls back an unfinished transaction on the next open, and the run stays with `ended_at` NULL, which is how an interrupted run is recognised.
+**Interruption.** `SIGINT` and `SIGTERM` (Ctrl-C, or the scheduler ending a job at its time limit) cancel the command's context. An open transaction rolls back, a run already begun is closed with `EndRun`, and the command exits 5 with `interrupted` (context: `the transaction was rolled back; nothing was written`). `EndRun` always runs on a context detached from the command's (`context.WithoutCancel`), since a cancelled context could not write the exit code. Without a signal it waits for the lock as long as every other step, `--busy-timeout`; a signal, before it or during it, leaves it 5 seconds. The wait for a lock held by another process (`--busy-timeout`) is cut short by the signal as well. A second signal ends the process at once; the database is still safe, since SQLite rolls back an unfinished transaction on the next open, and the run stays with `ended_at` NULL, which is how an interrupted run is recognised.
 
 ---
 
@@ -439,8 +444,9 @@ There is no magic value: a typed `null` is text. A real NULL only through `--nul
 **Coercion on write.** A numeric column and a value that is a decimal number → bound as a number. A value that is not → `invalid_value`, exit 3.
 
 - A numeric column is one with `INTEGER` or `REAL` affinity, or a `NUMERIC` column declared as `NUMERIC` or `DECIMAL`. `DATE`, `DATETIME`, `TIMESTAMP`, `BOOLEAN` and every other type that is `NUMERIC` only by elimination in SQLite's affinity rules are text: a date in text must never become `invalid_value` for not being a number.
+- SQLite still turns a text that reads as a number into that number in such a column: `20261106`, but also `007` into 7 and `1.10` into 1.1 in a column declared `STRING`, which is no SQLite type. The number it would store is what is bound, so what is compared is what is stored. A key whose text would change is refused, `invalid_value`: `sample is STRING, and SQLite would store "0012" as the number 12`, because the samples `0012` and `12` would become one record. So is any value too large for a float, such as `12E456`, which SQLite would store as infinity.
 - The affinity of a declared type follows the order of SQLite's own rules (`sqlite.org/datatype3.html` §3.1): contains `INT` → `INTEGER`; `CHAR`, `CLOB` or `TEXT` → `TEXT`; `BLOB` or no type → `BLOB`; `REAL`, `FLOA` or `DOUB` → `REAL`; otherwise `NUMERIC`. `ANY`, the flexible type of a `STRICT` table, is `BLOB`.
-- The accepted literal is `[+-]?(digits[.digits*]|.digits)([eE][+-]?digits)?`, checked by a regular expression before `strconv` sees the text. `strconv.ParseFloat` alone would accept `NaN`, `Inf`, `0x1A` and `1_000`; those, a leading or trailing space and the empty text are `invalid_value`. An `INTEGER` column takes only `[+-]?digits` that fit in 64 bits, so `94.3`, `1e3` and an overflow are refused. `REAL` and `NUMERIC` bind an integer text that fits in 64 bits as an integer and any other as a float, an overflowing integer such as `10000000000000000000` included.
+- The accepted literal is `[+-]?(digits[.digits*]|.digits)([eE][+-]?digits)?`, checked by a regular expression before `strconv` sees the text. `strconv.ParseFloat` alone would accept `NaN`, `Inf`, `0x1A` and `1_000`; those, a leading or trailing space and the empty text are `invalid_value`. An `INTEGER` column takes only `[+-]?digits` that fit in 64 bits, so `94.3`, `1e3` and an overflow are refused. `REAL` always binds a float, so an integer above 2^53 is rounded before it is looked up and not only when it is stored. `NUMERIC` binds an integer when the number is one and fits in 64 bits, as SQLite stores it (`3.0` is 3), and a float otherwise, an overflowing integer such as `10000000000000000000` included.
 - What is compared and written to the history is the canonical text of the stored value, not what the user typed: `94.30` over `94.3` in a `REAL` column is no change, and `01` and `1` in an `INTEGER` key are the same record. Integers render in base 10. Floats render with the shortest digits that read back as the same number, by the rule of ECMAScript's `Number.prototype.toString`: plain decimal when `1e-7 <= |v| < 1e21` (`12000000.0` → `12000000`, `1e-7` → `0.0000001`), exponent notation outside it (`1e+21`, `1e-08`). A count in a `REAL` column, as MultiQC writes it (`593374960.0`), so never shows up as `5.9337496e+08` in the history, in `query` or in a `record_key`. Negative zero renders as `0`: SQLite compares it equal to zero, and `-0` read back as an integer would give one record two keys. The canonical form is stable — canonicalizing it again gives the same text — and `FuzzCanonicalIsStable` checks that for every column kind.
 
 **Hints for a refused number.** `invalid_value` names the most likely fix in its context line, and never changes what is accepted. The first rule that matches wins:
@@ -478,7 +484,7 @@ Vocabulary per `CONTRACT.md` §5. Evaluation over the record's state **after** t
 
 - Rule satisfied → nothing.
 - Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved.
-- An `input.*` rule without an input under Colligo's custody → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
+- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5) → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
 
 Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded.
 
@@ -488,14 +494,16 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 ### Declaration
 
-`--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`:
+`--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`, one for each field the write names (`CONTRACT.md` §3):
 
 1. `FileRoot(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there.
 2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
 
-`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results.
+`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results. Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks.
 
-`--input-field FIELD` restricts the following edges to one field; without it, the whole record depends on the input.
+`--input-field FIELD` restricts the following edges to one field; without it, they go to every field of the write.
+
+The last edges of a field replace the ones before: a result made again from the new FASTQ no longer depends on the old one. They are written for a field whose value did not change too, and not at all when the field already has those same edges, so repeating a write adds nothing. A write without `--input` declares nothing and leaves the edges as they are.
 
 ### Graph
 
@@ -554,9 +562,9 @@ Flags of Slice 1:
 
 `FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db`, `--table` or `--key`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals`, `samples`, `files`, `facts` or `study_meta`, ends in `_history` or starts with `sqlite_`, compared without regard to case. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
 
-`--sample S` resolves through Colligo's `samples` table and adds the key `sample=<id>`. `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
+`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3). `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
 
 In `--batch`, the special columns `_sample` and `_input` (a `;`-separated list) play the role of the flags per line.
 
@@ -578,7 +586,7 @@ A key with no history: `key_not_found` (exit 3) when no record has it, an empty 
 
 `--with-runs` adds `tool_version`, `step` and `exit_code` of the run that wrote each row, read from `tool_runs`, to the history form in every format. `step` is empty when the run had none; `exit_code` is an empty cell in TSV, `null` in JSON and `∅` in `pretty` while the run is open or after it was killed. It does not apply to `--at`: with `--at` it is a usage error.
 
-`--at run:N` shows the state right after the last history row that run `N` wrote in this table, to any record: every row of the record up to that one in `(changed_at, id)` order, so two runs that share a `changed_at` are told apart by `id`. `N` must be an integer greater than zero (usage error otherwise). A run that wrote nothing in this table → `run_not_found`, exit 3, `run 7 wrote nothing to rnaseq_qc`. Run ids are not used as an order by themselves: two runs may start in one order and commit in the other. The approximate fields are found as with a timestamp.
+`--at run:N` shows the state right after the last history row that run `N` wrote in this table, to any record: every row of the record whose `id` is not greater than that one's. The `id` follows the order of the commits; `changed_at` is only comparable within a record (§4), and run `N` may have written another record from a node with another clock. The last row of the run is read before the history, so a write that lands between the two reads is either whole or absent in the answer. `N` must be an integer greater than zero (usage error otherwise). A run that wrote nothing in this table → `run_not_found`, exit 3, `run 7 wrote nothing to rnaseq_qc`. Run ids are not used as an order by themselves: two runs may start in one order and commit in the other. The approximate fields are found as with a timestamp.
 
 ### query, export
 
@@ -598,9 +606,9 @@ Formats:
 - `json`: one object per line, keys in column order, values as strings or `null`, no HTML escaping.
 - `pretty` (`query` only): aligned columns with a line of dashes under the header, a NULL as `∅`, control characters escaped as in `tsv`. Column width counts characters, not bytes.
 
-`export` writes to stdout, or to `--out PATH`. An existing `PATH` without `--overwrite` → `file_exists`, exit 4, before the database is opened. The file is written to a temporary file in the same directory, synced, closed and renamed over `PATH`, so a failure leaves `PATH` as it was and removes the temporary file; an overwritten file keeps its permissions and a new one gets `0644`. `export` has no `--limit` nor `pretty`.
+`export` writes to stdout, or to `--out PATH`. An existing `PATH` without `--overwrite` → `file_exists`, exit 4, before the database is opened. The file is written to a temporary file in the same directory, synced, closed and renamed over `PATH`, so a failure leaves `PATH` as it was and removes the temporary file; an overwritten file keeps its permissions and a new one gets those of any new file, by the umask. `export` has no `--limit` nor `pretty`.
 
-`query` and `export` never write: no `tool_runs` row, no table created. A reserved or missing table gets the errors of `upsert`.
+`query` and `export` never write: no `tool_runs` row, no table created, no change of journal mode, and a study archived as read-only is read as it is (§3). A reserved or missing table gets the errors of `upsert`.
 
 `--with-staleness` adds the `_stale` column computed from the graph (Slice 3).
 
@@ -638,9 +646,9 @@ CREATE TABLE "fastp_qc" (
 
 `--from-multiqc` reads `multiqc_data.json` of MultiQC 1.30 (§10, *Reading a MultiQC report*). By default the table holds the General Statistics: `"sample" TEXT NOT NULL`, then one column per metric, named `<module>.<metric>` and sorted by bytes. `--module NAME` holds that module's per-sample fields instead, named verbatim without a prefix: `"sample" TEXT NOT NULL`, `"tool_version" TEXT`, then the fields sorted by bytes. Either way the table ends in `UNIQUE ("sample")`, so it satisfies the key rule (§4). The same input always prints the same bytes.
 
-`--from` reads a TSV: the header on the first line, cells split at each tab, no escape decoded, a trailing CR removed from each line. `--key` is required (usage error otherwise), names a header column (`column_not_found`, exit 2, with a suggestion, otherwise), may be repeated, and each key column is `NOT NULL` and goes into the `UNIQUE` constraint in the order given. Columns keep the order of the header. A line with more or fewer cells than the header → `invalid_format`, exit 4, naming the line. A column's type follows the rule below, over its non-empty cells; a column with none is `TEXT`.
+`--from` reads a TSV: the header on the first line, cells split at each tab, no escape decoded, a trailing CR removed from each line. `--key` is required (usage error otherwise), names a header column (`column_not_found`, exit 2, with a suggestion, otherwise), may be repeated, and each key column is `NOT NULL` and goes into the `UNIQUE` constraint in the order given. Columns keep the order of the header. A line with more or fewer cells than the header → `invalid_format`, exit 4, naming the line. A key column is always `TEXT`: a file that holds the sample `12` says nothing about the next one, which may hold `0012`, and as numbers the two would be one record. Any other column's type follows the rule below, over its non-empty cells; a column with none is `TEXT`.
 
-A column is `REAL` when every value is a number, `TEXT` when any value is text (a JSON string or boolean, or a TSV cell that is not a decimal literal of §7), and `TEXT` when there is no value at all. `schema` never infers `INTEGER`: a type guessed from the values of one report is a guess, and the next report breaks it — `fastqc.percent_duplicates` is `0` in every sample of the fixture and `12.5` in another run. `REAL` holds every integer up to 2^53 exactly and renders it without a decimal point (§7), so nothing is lost; whoever wants `INTEGER` edits the DDL, which is printed for review. Two columns whose names differ only in case → `invalid_format`, exit 4: SQLite would refuse the table. A reserved table name (§10, upsert) → `reserved_table`.
+A column is `REAL` when every value is a number, `TEXT` when any value is text (a JSON string or boolean, or a TSV cell that is not a decimal literal of §7), and `TEXT` when there is no value at all. A whole number of a TSV that `REAL` would not give back digit by digit is an identifier, not a measure, and makes its column `TEXT` too: `0007`, or an integer that a float does not hold, such as 9007199254740993. `schema` never infers `INTEGER`: a type guessed from the values of one report is a guess, and the next report breaks it — `fastqc.percent_duplicates` is `0` in every sample of the fixture and `12.5` in another run. `REAL` holds every integer up to 2^53 exactly and renders it without a decimal point (§7), so nothing is lost; whoever wants `INTEGER` edits the DDL, which is printed for review. Two columns whose names differ only in case → `invalid_format`, exit 4: SQLite would refuse the table. A reserved table name (§10, upsert) → `reserved_table`.
 
 ### ingest
 
@@ -748,7 +756,7 @@ WARNING [<typed_code>]: <main message>
 
 ## 13. Concurrency
 
-Writes serialise. `BEGIN IMMEDIATE` takes the write lock at the entry of the transaction; `busy_timeout` controls the wait. Under high contention, spool: each job writes a local file, one `upsert --batch` consolidates. On a network filesystem, DELETE in place of WAL and spool becomes a practical requirement.
+Writes serialise. `BEGIN IMMEDIATE` takes the write lock at the entry of the transaction; `busy_timeout` controls the wait. Under high contention, spool: each job writes a local file, one `upsert --batch` consolidates. Outside a local filesystem it is DELETE in place of WAL, readers and writers wait for each other, and spool becomes a practical requirement. Until `--batch` exists, a longer `--busy-timeout` is what there is.
 
 ---
 
