@@ -155,6 +155,10 @@ func TestDivergentToolRunsIsRefused(t *testing.T) {
 		{"extra column", strings.Replace(ddl, "    exit_code        INTEGER\n", "    exit_code        INTEGER,\n    extra            TEXT\n", 1), "extra"},
 		{"wrong column type", strings.Replace(ddl, "exit_code        INTEGER", "exit_code        TEXT", 1), "exit_code is TEXT, expected INTEGER"},
 		{"lost NOT NULL", strings.Replace(ddl, "tool_version     TEXT NOT NULL", "tool_version     TEXT", 1), "tool_version"},
+		{"another order", strings.Replace(ddl, "    host             TEXT,\n    step             TEXT,\n", "    step             TEXT,\n    host             TEXT,\n", 1), "column host is at position 7, expected 6"},
+		{"another default", strings.Replace(ddl, "exit_code        INTEGER", "exit_code        INTEGER DEFAULT 0", 1), "column exit_code has a different default value"},
+		{"another primary key", strings.Replace(ddl, "id               INTEGER PRIMARY KEY AUTOINCREMENT", "id               INTEGER", 1), "column id has primary key position 0, expected 1"},
+		{"a foreign key", strings.Replace(ddl, "host             TEXT,", "host             TEXT REFERENCES hosts(name),", 1), "it has 1 foreign keys, expected 0"},
 		{"not strict", strings.Replace(ddl, ") STRICT;", ");", 1), "STRICT"},
 	}
 	for _, variant := range variants {

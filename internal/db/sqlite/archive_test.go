@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -269,6 +270,19 @@ func TestOpenToReadAnEmptyFile(t *testing.T) {
 	tables, err := backend.Tables(context.Background())
 	if err != nil || len(tables) != 0 {
 		t.Errorf("Tables = %v, %v, want none", tables, err)
+	}
+}
+
+func TestOpenToReadAFolder(t *testing.T) {
+	folder := t.TempDir()
+	backend := New()
+	backend.detect = localFS
+
+	err := backend.Open(context.Background(), folder, db.OpenOptions{ReadOnly: true})
+
+	domain := requireCode(t, err, exitcode.System, "io_error")
+	if !strings.Contains(domain.Message, "is a directory") {
+		t.Errorf("message %q does not say that it is a directory", domain.Message)
 	}
 }
 
