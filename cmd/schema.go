@@ -44,11 +44,12 @@ that module instead, under its own name, plus a tool_version column. The
 table has a "sample" TEXT NOT NULL column and UNIQUE ("sample").
 
 --from reads a TSV with its header on the first line; the --key columns are
-NOT NULL and form the UNIQUE constraint.
+TEXT NOT NULL and form the UNIQUE constraint.
 
-A column is INTEGER when every value is an integer, REAL when every value is
-a number and one is not an integer (593374960.0 is REAL), and TEXT otherwise.
-The table is STRICT.`,
+A column is REAL when every value is a number and TEXT otherwise. Whole
+numbers that REAL would write with other digits, such as 0012, make the
+column TEXT. No column is INTEGER, since the next file may hold 12.5; edit the
+statement if you know better. The table is STRICT.`,
 		Example: schemaExamples,
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
