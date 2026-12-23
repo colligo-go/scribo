@@ -18,7 +18,8 @@ type OpenOptions struct {
 	// journal mode then stays as it is, because changing it writes to the
 	// file. A WAL database that cannot be written, or whose directory
 	// cannot, is read as an archive: without locks and without creating
-	// files next to it.
+	// files next to it. Every read until Close sees the database at one
+	// moment, and a write is an internal error.
 	ReadOnly bool
 }
 

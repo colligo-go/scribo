@@ -21,7 +21,7 @@ func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
 	}
 	created := map[string][]string{}
 	for _, table := range colligoTables {
-		columns, err := columnNames(ctx, b.db, table)
+		columns, err := columnNames(ctx, b.read, table)
 		if err != nil {
 			return false, err
 		}
@@ -74,7 +74,7 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 			"without one, name the record by its key")
 	}
 	var accession string
-	err = b.db.QueryRowContext(ctx,
+	err = b.read.QueryRowContext(ctx,
 		"SELECT accession FROM samples WHERE accession = ?1 OR id = ?1 ORDER BY accession <> ?1 LIMIT 1", ref).Scan(&accession)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", b.unknownSample(ctx, ref)
@@ -85,7 +85,7 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 func (b *Backend) unknownSample(ctx context.Context, ref string) error {
 	var samples int
 	var example sql.NullString
-	err := b.db.QueryRowContext(ctx, "SELECT count(DISTINCT accession), min(accession) FROM samples").Scan(&samples, &example)
+	err := b.read.QueryRowContext(ctx, "SELECT count(DISTINCT accession), min(accession) FROM samples").Scan(&samples, &example)
 	if err != nil {
 		return translate(err)
 	}
@@ -108,7 +108,7 @@ func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error
 	var file db.File
 	var root, modTime sql.NullString
 	var size, inode sql.NullInt64
-	err = b.db.QueryRowContext(ctx,
+	err = b.read.QueryRowContext(ctx,
 		"SELECT blake3_root, path, status, verified_size, verified_mtime, verified_inode FROM files WHERE path = ?", path).
 		Scan(&root, &file.Path, &file.Status, &size, &modTime, &inode)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -128,7 +128,7 @@ func (b *Backend) FastqsOf(ctx context.Context, accession string) ([]string, err
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT files.path FROM files JOIN samples ON samples.id = files.sample_id
+	rows, err := b.read.QueryContext(ctx, `SELECT DISTINCT files.path FROM files JOIN samples ON samples.id = files.sample_id
 		WHERE samples.accession = ? AND files.format = 'fastq' AND files.status <> 'superseded'
 			AND files.path IS NOT NULL AND files.blake3_root IS NOT NULL
 		ORDER BY files.path`, accession)
@@ -170,12 +170,12 @@ func (b *Backend) FastqReads(ctx context.Context, roots []string) (map[string]db
 
 func (b *Backend) fastqReads(ctx context.Context, root string) (db.Reads, bool, error) {
 	var fact []byte
-	err := b.db.QueryRowContext(ctx, `SELECT value FROM facts
+	err := b.read.QueryRowContext(ctx, `SELECT value FROM facts
 		WHERE root = ? AND kind = 'records' AND extractor_version LIKE 'fastq-%'
 		ORDER BY extracted_at DESC, extractor_version DESC LIMIT 1`, root).Scan(&fact)
 	if errors.Is(err, sql.ErrNoRows) {
 		var isFastq bool
-		err := b.db.QueryRowContext(ctx,
+		err := b.read.QueryRowContext(ctx,
 			"SELECT EXISTS (SELECT 1 FROM files WHERE blake3_root = ? AND format = 'fastq')", root).Scan(&isFastq)
 		return db.Reads{}, isFastq, err
 	}

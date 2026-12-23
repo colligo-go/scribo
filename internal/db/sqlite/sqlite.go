@@ -18,6 +18,8 @@ var _ db.Backend = (*Backend)(nil)
 
 type Backend struct {
 	db          *sql.DB
+	read        querier
+	snapshot    *sql.Tx
 	journalMode string
 	archive     *archive
 	warnings    []exitcode.Warning
@@ -84,6 +86,15 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 		}
 		return translated
 	}
+	b.read = handle
+	if opts.ReadOnly {
+		b.snapshot, err = handle.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			b.Close()
+			return translate(err)
+		}
+		b.read = b.snapshot
+	}
 	return nil
 }
 
@@ -137,8 +148,11 @@ func (b *Backend) Close() error {
 	if b.db == nil {
 		return nil
 	}
+	if b.snapshot != nil {
+		b.snapshot.Rollback()
+	}
 	err := b.db.Close()
-	b.db = nil
+	b.db, b.read, b.snapshot = nil, nil, nil
 	if err == nil && b.archive != nil {
 		err = b.archive.unchanged()
 	}
@@ -158,7 +172,7 @@ func (b *Backend) TableExists(ctx context.Context, table string) (bool, error) {
 		return false, err
 	}
 	var found int
-	err := b.db.QueryRowContext(ctx,
+	err := b.read.QueryRowContext(ctx,
 		"SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", table).Scan(&found)
 	return found == 1, translate(err)
 }
@@ -167,7 +181,7 @@ func (b *Backend) Tables(ctx context.Context) ([]string, error) {
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	rows, err := b.db.QueryContext(ctx,
+	rows, err := b.read.QueryContext(ctx,
 		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
 	if err != nil {
 		return nil, translate(err)
@@ -206,8 +220,16 @@ func tableExistsInAnyCase(ctx context.Context, q querier, table string) (bool, e
 	return true, nil
 }
 
+func (b *Backend) begin(ctx context.Context) (*sql.Tx, error) {
+	if b.snapshot != nil {
+		return nil, exitcode.New(exitcode.System, exitcode.CodeInternal,
+			"a database opened to read cannot be written", "")
+	}
+	return b.db.BeginTx(ctx, nil)
+}
+
 func (b *Backend) inTx(ctx context.Context, work func(*sql.Tx) error) error {
-	tx, err := b.db.BeginTx(ctx, nil)
+	tx, err := b.begin(ctx)
 	if err != nil {
 		return err
 	}

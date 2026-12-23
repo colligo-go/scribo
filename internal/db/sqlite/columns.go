@@ -20,7 +20,7 @@ func (b *Backend) Columns(ctx context.Context, table string) ([]db.Column, error
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	columns, err := readColumns(ctx, b.db, table)
+	columns, err := readColumns(ctx, b.read, table)
 	return columns, translate(err)
 }
 
@@ -73,7 +73,7 @@ func (b *Backend) UniqueKeys(ctx context.Context, table string) ([][]string, err
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	keys, err := readUniqueKeys(ctx, b.db, table)
+	keys, err := readUniqueKeys(ctx, b.read, table)
 	return keys, translate(err)
 }
 
