@@ -24,7 +24,7 @@ func (b *Backend) BeginTx(ctx context.Context) (db.Tx, error) {
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	tx, err := b.db.BeginTx(ctx, nil)
+	tx, err := b.begin(ctx)
 	if err != nil {
 		return nil, translate(err)
 	}

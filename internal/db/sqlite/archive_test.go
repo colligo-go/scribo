@@ -83,7 +83,7 @@ func chmod(t *testing.T, path string, mode, restore os.FileMode) {
 func rowsOf(t *testing.T, backend *Backend) int {
 	t.Helper()
 	var n int
-	if err := backend.db.QueryRow("SELECT count(*) FROM t").Scan(&n); err != nil {
+	if err := backend.read.QueryRowContext(context.Background(), "SELECT count(*) FROM t").Scan(&n); err != nil {
 		t.Fatalf("reading: %v", err)
 	}
 	return n

@@ -46,6 +46,8 @@ scribo/
 │   ├── provenance/
 │   │   ├── inputs.go
 │   │   └── graph.go
+│   ├── samplesheet/
+│   │   └── samplesheet.go
 │   ├── rules/
 │   │   └── rules.go
 │   ├── multiqc/
@@ -100,11 +102,12 @@ type Backend interface {
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
     ResolveSample(ctx context.Context, ref string) (string, error)
     FileAt(ctx context.Context, path string) (File, bool, error)
-    FastqsOf(ctx context.Context, accession string) ([]string, error)
+    FastqsOf(ctx context.Context, accession string) ([]Fastq, error)
     FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
-    InvalidatedNodes(ctx context.Context) ([]Node, error)
-    Edges(ctx context.Context) ([]Edge, error)
+    InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
+    Edges(ctx context.Context) ([]InputEdge, error)
+    LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
     HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
@@ -309,7 +312,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 - The contract tables Scribo writes (`tool_runs`, `result_inputs`, `input_signals`) are checked, each one that exists, against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/contract` is the single source of truth, and a test checks that it and the SQL blocks of `CONTRACT.md` are the same. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared.
 - `BeginRun` and `EndRun` each run in their own transaction, so the `tool_runs` row is committed before the write it describes and survives its rollback. `EndRun` only closes an open row whose `tool` is `scribo`; anything else is an `internal` error.
 - Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. Only a filesystem that `CONTRACT.md` §2 lists as local opens in `WAL`; any other, known to be a network or not known at all, opens in `DELETE` and produces a `network_filesystem` warning that names it. Linux and macOS are the only targets.
-- `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
+- `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. Everything one of them reads comes from one read transaction, so a write that another process commits in the middle of a command is not half in its answer. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
 
 Then:
 
@@ -535,17 +538,28 @@ The last edges of a field replace the ones before: a result made again from the 
 
 ### Graph
 
-Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges` and `InvalidatedNodes`, and computes staleness by reverse search from the invalidated nodes: O(V + E) per query, with no persisted state.
+Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges`, `InvalidatedFiles` and the last history `id` of each result used as an input, and computes staleness by reverse search from the invalidated nodes: O(V + E) per command, with no persisted state. A cycle between results is no special case: it is stale only when something invalidated reaches it.
+
+The reasons are `file_stale`, `file_invalid` and `file_superseded` (the status Colligo gave the file), `identity_mismatch`, `sample_withdrawn` and `result_changed`. When more than one invalidates the same file, the first in this order is the one shown.
 
 ### `stale`
 
 ```
-scribo stale --db DB [--table T] [--format tsv|json] [--samplesheet PATH --template nfcore-rnaseq|nfcore-chipseq|nfcore-atacseq]
+scribo stale --db DB [--table T] [--format tsv|json] [--samplesheet PATH --template nfcore-rnaseq [--overwrite]]
 ```
 
-Lists stale records with the path in the graph up to the invalidated node and the reason. `--samplesheet` writes the nf-core samplesheet with only the affected samples, from the input files in Colligo's `files`. Without Colligo present → `colligo_required`, exit 2.
+Lists the stale records, by table and then in the order of `SelectRows` (§2), with the reason and the path in the graph up to what was invalidated. Without Colligo present → `colligo_required`, exit 2. It never writes to the database.
 
-Exit code 0 if nothing is stale, 3 if there are stale items.
+Each field shows one cause: an input of its own that was invalidated or, without one, a result it used that is stale. The fields of a record with the same cause share a line, so a record usually has one line. A record that is no longer in its table is not listed, and what was built on it still is. A record that declared no input is never listed, since nothing says what it came from.
+
+- `tsv` (the default) has the columns `table`, `record_key`, `fields` (separated by commas), `reason` and `path`, escaped as in `query`. The path goes from the record to the cause, separated by ` → `: a result is written as `--input-result` takes it, a file by its path in Colligo (its root when Colligo has no path for it), and a withdrawn sample by its accession after its file.
+- `json` has one object per line, with `fields` as a list and `path` as a list of objects: `table` and `record_key` for a result, `file` and `root` for a file, `accession` for a sample.
+
+Exit code 0 if nothing is stale; 3 with `stale_results` and the number of records if something is, after the list is written.
+
+`--samplesheet PATH --template nfcore-rnaseq` also writes the samplesheet of the samples to run again: those of the invalidated files that the listed records reach, whatever the distance. Each sample gets every FASTQ Colligo holds for it that no other replaced, paired by `pair_id` and the `_1` or `_2` of the name (`CONTRACT.md` §3), one line per pair or per single file, the same bytes only once. The paths are absolute and `strandedness` is `auto`, since nothing in the study says it. An existing `PATH` needs `--overwrite`, and the file is written as `export --out` writes its own.
+
+A sample goes in only when running it again can clear its results. It is left out, with a `sheet_incomplete` warning that says why, when one of its FASTQs is not `done`, is invalidated itself (a withdrawn sample, a failed identity, the same bytes in doubt under another row), has no mate, or has a name nf-core/rnaseq refuses. The pipeline takes pairs or single files for one sample, not both: with a pair, a single file is left out with the same warning. When no sample goes in, the file has only its header, so an older samplesheet never stays in its place, and nf-core/rnaseq refuses it.
 
 ---
 
@@ -642,7 +656,7 @@ Formats:
 
 `query` and `export` never write: no `tool_runs` row, no table created, no change of journal mode, and a study archived as read-only is read as it is (§3). A reserved or missing table gets the errors of `upsert`.
 
-`--with-staleness` adds the `_stale` column computed from the graph (Slice 3).
+`--with-staleness` adds a last column, `_stale`, computed from the graph (§9): `1` for a stale record, `0` for one whose inputs hold, NULL for one that declared no input, which nobody can vouch for. Without Colligo present → `colligo_required`, exit 2. A column of the table that is itself named `_stale` is a usage error, unless `--fields` leaves it out.
 
 ### Reading a MultiQC report
 
@@ -771,7 +785,7 @@ ERROR [<typed_code>]: <main message>
 → <context, line of the error, suggestion>
 ```
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`.
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 
@@ -809,6 +823,7 @@ Mandatory:
 - filesystem detection by simulated type
 - contract: `tool_runs` with a divergent schema → `contract_mismatch` without writing
 - rules: `Mapped_Reads > input.reads` refused with exit 3 and a `suspect` signal stored; an `input.*` rule without Colligo → `rule_unavailable`
+- reading: a write that lands in the middle of a command that only reads is not half in its answer
 - staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: fixture with a change by input, by tool and with no cause; each one attributed correctly

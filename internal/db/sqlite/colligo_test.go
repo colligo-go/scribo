@@ -187,19 +187,31 @@ func TestFastqReads(t *testing.T) {
 
 func TestFastqsOf(t *testing.T) {
 	const directory = "ena/PRJEB0001/"
-	mates := []string{directory + "SRR0000001_1.fastq.gz", directory + "SRR0000001_2.fastq.gz"}
+	mates := []db.Fastq{
+		{Root: "3709d7e9a7a83f42b63fa8e8c778f0a5979e68f9cf1aabb6176900d5d1d98e11", Path: directory + "SRR0000001_1.fastq.gz", Status: "done", PairID: "SRR0000001"},
+		{Root: "54ae40e72f8906b555f0d2919dfec000b7f92d85cc3e6ab4218932cfc8e0f948", Path: directory + "SRR0000001_2.fastq.gz", Status: "done", PairID: "SRR0000001"},
+	}
+	with := func(change func(*db.Fastq)) []db.Fastq {
+		changed := slices.Clone(mates)
+		for i := range changed {
+			change(&changed[i])
+		}
+		return changed
+	}
 	replaced := openBackend(t, dbtest.ColligoStudy(t, "replaced.sql"), localFS, db.OpenOptions{})
 	tests := []struct {
 		name      string
 		backend   *Backend
 		accession string
-		want      []string
+		want      []db.Fastq
 	}{
 		{"a pair", colligoBackend(t), "SRR0000001", mates},
 		{"unknown", colligoBackend(t), "SRR9", nil},
-		{"replaced", replaced, "SRR0000002", []string{directory + "4fab9da8/SRR0000002.fastq.gz"}},
-		{"in doubt", colligoBackend(t, "UPDATE files SET status = 'stale'"), "SRR0000001", mates},
-		{"never read", colligoBackend(t, "UPDATE files SET blake3_root = NULL WHERE path LIKE '%_2.fastq.gz'"), "SRR0000001", mates[:1]},
+		{"replaced", replaced, "SRR0000002", []db.Fastq{
+			{Root: "32a688c71ae9ed3d771b0eb9b72c012eedf23a8b9750ac5780b785db531af54e", Path: directory + "4fab9da8/SRR0000002.fastq.gz", Status: "done"}}},
+		{"in doubt", colligoBackend(t, "UPDATE files SET status = 'stale'"), "SRR0000001", with(func(f *db.Fastq) { f.Status = "stale" })},
+		{"never read", colligoBackend(t, "UPDATE files SET blake3_root = NULL, status = 'pending'"), "SRR0000001", with(func(f *db.Fastq) { f.Root, f.Status = "", "pending" })},
+		{"without a path", colligoBackend(t, "UPDATE files SET path = NULL WHERE path LIKE '%_2.fastq.gz'"), "SRR0000001", mates[:1]},
 		{"another format", colligoBackend(t, "UPDATE files SET format = 'bam'"), "SRR0000001", nil},
 	}
 	for _, tt := range tests {
@@ -210,4 +222,68 @@ func TestFastqsOf(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvalidatedFiles(t *testing.T) {
+	const (
+		directory = "ena/PRJEB0001/"
+		root2     = "80d70188038ac8e31edd8ff7a93779045ddb5093832ed9220f0768ee6efa504d"
+		root3     = "ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c"
+	)
+	ctx := context.Background()
+	second := db.InvalidFile{Root: root2, Path: directory + "SRR0000002.fastq.gz", Accession: "SRR0000002"}
+	because := func(file db.InvalidFile, reason string) db.InvalidFile {
+		file.Reason = reason
+		return file
+	}
+	status := func(value string) string {
+		return "UPDATE files SET status = '" + value + "' WHERE blake3_root = '" + root2 + "'"
+	}
+	withdrawn := func(value string) string {
+		return "UPDATE samples SET source_status = " + value + " WHERE accession = 'SRR0000002'"
+	}
+	signal := func(root, kind string) string {
+		return "INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (1, '" + root + "', '" + kind + "', 'somalier', '{}', '')"
+	}
+	tests := []struct {
+		name       string
+		statements []string
+		want       []db.InvalidFile
+	}{
+		{"none", nil, nil},
+		{"stale", []string{status("stale")}, []db.InvalidFile{because(second, "file_stale")}},
+		{"invalid", []string{status("invalid")}, []db.InvalidFile{because(second, "file_invalid")}},
+		{"superseded", []string{status("superseded")}, []db.InvalidFile{because(second, "file_superseded")}},
+		{"being read again", []string{status("verifying")}, nil},
+		{"never read", []string{"UPDATE files SET status = 'invalid', blake3_root = NULL"}, nil},
+		{"withdrawn", []string{withdrawn("'suppressed'")}, []db.InvalidFile{because(second, "sample_withdrawn")}},
+		{"public in capitals", []string{withdrawn("'PUBLIC'")}, nil},
+		{"a source that gives no status", []string{withdrawn("NULL")}, nil},
+		{"a signal", []string{signal(root2, "identity_mismatch"), signal(root2, "identity_mismatch"), signal(root3, "suspect"), signal(root3, "identity_confirmed")},
+			[]db.InvalidFile{because(second, "identity_mismatch")}},
+		{"a signal about a file Colligo does not have", []string{signal("bam", "identity_mismatch")}, []db.InvalidFile{{Root: "bam", Reason: "identity_mismatch"}}},
+		{"every reason, the state of the file first", []string{signal(root2, "identity_mismatch"), withdrawn("'dead'"), status("invalid")},
+			[]db.InvalidFile{because(second, "file_invalid"), because(second, "identity_mismatch"), because(second, "sample_withdrawn")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backend := colligoBackend(t)
+			if tt.name != "none" {
+				if err := backend.EnsureContractTables(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, statement := range tt.statements {
+				if _, err := backend.db.Exec(statement); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := backend.InvalidatedFiles(ctx)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("InvalidatedFiles = %+v, %v\nwant %+v", got, err, tt.want)
+			}
+		})
+	}
+	_, err := newQCBackend(t, qcDDL).InvalidatedFiles(ctx)
+	requireCode(t, err, exitcode.Database, "colligo_required")
 }

@@ -2,9 +2,11 @@ package reader
 
 import (
 	"context"
+	"slices"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/provenance"
 	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
@@ -15,6 +17,7 @@ type QueryRequest struct {
 	Fields      []string
 	Filters     validate.Filters
 	Limit       int
+	Staleness   bool
 	BusyTimeout int
 }
 
@@ -67,10 +70,17 @@ func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(
 		}
 	}
 
+	if req.Staleness {
+		return queryWithStaleness(ctx, backend, req, predicates, fields)
+	}
 	rows, err := backend.SelectRows(ctx, req.Table, predicates, fields, req.Limit)
 	if err != nil {
 		return QueryResult{}, err
 	}
+	return resultOf(fields, rows), nil
+}
+
+func resultOf(fields []string, rows db.Rows) QueryResult {
 	result := QueryResult{Columns: fields, Rows: make([][]db.Value, len(rows))}
 	for i, row := range rows {
 		cells := make([]db.Value, len(fields))
@@ -79,5 +89,41 @@ func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(
 		}
 		result.Rows[i] = cells
 	}
-	return result, nil
+	return result
+}
+
+const staleColumn = "_stale"
+
+func queryWithStaleness(ctx context.Context, backend db.Backend, req QueryRequest, predicates []db.Predicate, fields []string) (QueryResult, error) {
+	if slices.Contains(fields, staleColumn) {
+		return QueryResult{}, exitcode.New(exitcode.Usage, exitcode.CodeUsage,
+			req.Table+" has a column named "+staleColumn+", the name --with-staleness gives to its own",
+			"leave it out with --fields")
+	}
+	graph, err := provenance.LoadGraph(ctx, backend)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	keys, err := readKeys(ctx, backend, req.Table)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	rows, err := backend.SelectRows(ctx, req.Table, predicates, keys.fields(fields), req.Limit)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	for _, row := range rows {
+		row[staleColumn] = stalenessOf(graph, keys.recordsOf(row))
+	}
+	return resultOf(append(fields[:len(fields):len(fields)], staleColumn), rows), nil
+}
+
+func stalenessOf(graph *provenance.Graph, records []provenance.Record) db.Value {
+	switch {
+	case slices.ContainsFunc(records, graph.IsStale):
+		return db.Value{Raw: "1"}
+	case slices.ContainsFunc(records, graph.HasInputs):
+		return db.Value{Raw: "0"}
+	}
+	return db.Value{IsNull: true}
 }

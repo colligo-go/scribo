@@ -33,7 +33,7 @@ func newQueryCommand(options *globalOptions) *cobra.Command {
 	var limit int
 
 	command := &cobra.Command{
-		Use:   "query --db DB --table T [--where COND]... [--is-null F]... [--not-null F]... [--fields F1,F2] [--format tsv|json|csv|pretty] [--limit N]",
+		Use:   "query --db DB --table T [--where COND]... [--is-null F]... [--not-null F]... [--fields F1,F2] [--format tsv|json|csv|pretty] [--limit N] [--with-staleness]",
 		Short: "Print the records of a table that match the filters",
 		Long: `Print the records of a data table, ordered by its unique key.
 
@@ -43,6 +43,10 @@ comparison is numeric. On any other column only = and != are allowed:
 > < >= <= would compare text, and need --force-text to say so. != keeps the
 records where the field is NULL. "null" in a value is the text null; a real
 NULL is filtered with --is-null FIELD or --not-null FIELD.
+
+--with-staleness adds a last column _stale: 1 when the record no longer holds
+(scribo stale says why), 0 when its inputs still do, and NULL when it declared
+none. It needs the database of a Colligo study.
 
 TSV (the default) writes a NULL as \N and escapes backslash, tab, newline and
 carriage return as \\, \t, \n and \r. CSV follows RFC 4180, with a NULL as an

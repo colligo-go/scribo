@@ -274,6 +274,21 @@ func ingestStudy(t *testing.T, path, report string, args ...string) result {
 	return runScribo(t, append([]string{"ingest", "multiqc", "--db", path, "--table", "rnaseq_qc", "--module", "tool", "--map-sample", "colligo", report}, args...)...)
 }
 
+func TestIngestLinksNoFastqThatColligoHasNotReadYet(t *testing.T) {
+	t.Parallel()
+	pending := `INSERT INTO files (id, sample_id, origin, url, path, format, status, created_at, updated_at)
+		SELECT 'pending', sample_id, origin, 'another', 'ena/PRJEB0001/SRR0000003_extra.fastq.gz', 'fastq', 'pending', created_at, updated_at
+		FROM files WHERE path LIKE '%SRR0000003.fastq.gz'`
+	path := colligoStudy(t, "study.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT", pending)
+
+	got := ingestStudy(t, path, toolReport(t, map[string]string{"SRR0000003": "20"}))
+
+	if got.ExitCode != 0 {
+		t.Fatalf("%+v, want a success", got)
+	}
+	requireEdges(t, path, `1 rnaseq_qc [["sample","SRR0000003"]] Mapped_Reads file ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c`)
+}
+
 func TestIngestLinksEachSampleOfTheStudyToItsFastqs(t *testing.T) {
 	t.Parallel()
 	path := colligoStudy(t, "replaced.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT")

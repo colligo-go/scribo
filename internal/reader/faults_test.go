@@ -134,6 +134,46 @@ func TestEveryBackendFailureOfALogIsReturned(t *testing.T) {
 	}
 }
 
+func replacedStudy(t *testing.T) string {
+	t.Helper()
+	path := dbtest.ColligoStudy(t, "replaced.sql")
+	handle, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	if _, err := handle.Exec("CREATE TABLE qc (sample TEXT UNIQUE, reads INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	replaced := writer.Input{Path: filepath.Join(filepath.Dir(path), "ena/PRJEB0001/SRR0000002.fastq.gz")}
+	used := writer.Input{Result: &writer.Result{Table: "qc", Key: db.Key{"sample": {Raw: "SRR0000002"}}}}
+	for _, record := range []struct {
+		sample string
+		input  writer.Input
+	}{{"SRR0000002", replaced}, {"all", used}} {
+		err := writer.Upsert(context.Background(), sqlite.New(), writer.Request{
+			DB: path, Table: "qc", Key: db.Key{"sample": {Raw: record.sample}},
+			Values: db.Values{"reads": {Raw: "30"}}, Inputs: []writer.Input{record.input},
+		}, ignore)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func TestEveryBackendFailureOfStalenessIsReturned(t *testing.T) {
+	path := replacedStudy(t)
+	sweepReads(t, func(backend db.Backend) (int, error) {
+		result, err := Stale(context.Background(), backend, StaleRequest{DB: path, Table: "qc", Samplesheet: true}, ignore)
+		return len(result.Records) + len(result.Lines), err
+	})
+	sweepReads(t, func(backend db.Backend) (int, error) {
+		result, err := Query(context.Background(), backend, QueryRequest{DB: path, Table: "qc", Staleness: true}, ignore)
+		return len(result.Rows), err
+	})
+}
+
 func TestAnArchiveThatChangesWhileItIsReadGivesNoAnswer(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to a read-only file")

@@ -4,6 +4,7 @@ set -euo pipefail
 duration=${1:?usage: fuzz.sh DURATION}
 targets=(
   FuzzRecordKey:./internal/history
+  FuzzParseResultRoot:./internal/history
   FuzzCanonicalIsStable:./internal/db
   FuzzParseKeys:./cmd
   FuzzParseAt:./cmd

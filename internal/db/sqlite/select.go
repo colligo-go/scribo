@@ -17,7 +17,7 @@ func (b *Backend) SelectRows(ctx context.Context, table string, where []db.Predi
 }
 
 func (b *Backend) selectRows(ctx context.Context, table string, where []db.Predicate, fields []string, limit int) (db.Rows, error) {
-	columns, err := readColumns(ctx, b.db, table)
+	columns, err := readColumns(ctx, b.read, table)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (b *Backend) selectRows(ctx context.Context, table string, where []db.Predi
 		args = append(args, limit)
 	}
 
-	result, err := b.db.QueryContext(ctx, statement, args...)
+	result, err := b.read.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -114,12 +114,12 @@ func filterCondition(table string, byName map[string]db.Column, where []db.Predi
 }
 
 func (b *Backend) readOrder(ctx context.Context, table string) (string, error) {
-	keys, err := readUniqueKeys(ctx, b.db, table)
+	keys, err := readUniqueKeys(ctx, b.read, table)
 	if err != nil {
 		return "", err
 	}
 	var withoutRowid int
-	if err := b.db.QueryRowContext(ctx, `SELECT wr FROM pragma_table_list(?)`, table).Scan(&withoutRowid); err != nil {
+	if err := b.read.QueryRowContext(ctx, `SELECT wr FROM pragma_table_list(?)`, table).Scan(&withoutRowid); err != nil {
 		return "", err
 	}
 	var parts []string

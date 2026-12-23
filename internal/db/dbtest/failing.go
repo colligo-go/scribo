@@ -97,7 +97,7 @@ func (f *Failing) FileAt(ctx context.Context, path string) (db.File, bool, error
 	return f.Backend.FileAt(ctx, path)
 }
 
-func (f *Failing) FastqsOf(ctx context.Context, accession string) ([]string, error) {
+func (f *Failing) FastqsOf(ctx context.Context, accession string) ([]db.Fastq, error) {
 	if err := f.fail("FastqsOf"); err != nil {
 		return nil, err
 	}
@@ -109,6 +109,27 @@ func (f *Failing) FastqReads(ctx context.Context, roots []string) (map[string]db
 		return nil, err
 	}
 	return f.Backend.FastqReads(ctx, roots)
+}
+
+func (f *Failing) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error) {
+	if err := f.fail("InvalidatedFiles"); err != nil {
+		return nil, err
+	}
+	return f.Backend.InvalidatedFiles(ctx)
+}
+
+func (f *Failing) Edges(ctx context.Context) ([]db.InputEdge, error) {
+	if err := f.fail("Edges"); err != nil {
+		return nil, err
+	}
+	return f.Backend.Edges(ctx)
+}
+
+func (f *Failing) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
+	if err := f.fail("Backend.LastHistoryID"); err != nil {
+		return 0, err
+	}
+	return f.Backend.LastHistoryID(ctx, table, recordKey)
 }
 
 func (f *Failing) RecordSignals(ctx context.Context, runID int64, signals []db.Signal) error {

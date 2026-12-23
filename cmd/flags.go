@@ -21,11 +21,18 @@ func splitAssignment(text string) (string, string, bool) {
 }
 
 func requireGlobals(options *globalOptions, command string) error {
-	if options.db == "" {
-		return usageFor(command, "--db is required")
+	if err := requireDatabase(options, command); err != nil {
+		return err
 	}
 	if options.table == "" {
 		return usageFor(command, "--table is required")
+	}
+	return nil
+}
+
+func requireDatabase(options *globalOptions, command string) error {
+	if options.db == "" {
+		return usageFor(command, "--db is required")
 	}
 	if options.busyTimeout <= 0 {
 		return usageFor(command, "--busy-timeout must be greater than zero")

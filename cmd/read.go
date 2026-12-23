@@ -24,6 +24,7 @@ type readFlags struct {
 	fields    []string
 	format    string
 	forceText bool
+	staleness bool
 }
 
 func (f *readFlags) register(command *cobra.Command, formats string) {
@@ -31,6 +32,7 @@ func (f *readFlags) register(command *cobra.Command, formats string) {
 	command.Flags().StringArrayVar(&f.isNull, "is-null", nil, "keep only the records where FIELD is NULL; repeatable")
 	command.Flags().StringArrayVar(&f.notNull, "not-null", nil, "keep only the records where FIELD is not NULL; repeatable")
 	command.Flags().BoolVar(&f.forceText, "force-text", false, "compare every --where as text, also with > < >= <=")
+	command.Flags().BoolVar(&f.staleness, "with-staleness", false, "add the column _stale: 1, 0, or NULL for a record that declared no input")
 	command.Flags().StringVar(&f.format, "format", "tsv", "output format: "+formats)
 }
 
@@ -59,6 +61,7 @@ func parseRead(options *globalOptions, flags *readFlags, name string, formats []
 		Table:       options.table,
 		Fields:      fields,
 		Filters:     filters,
+		Staleness:   flags.staleness,
 		BusyTimeout: options.busyTimeout,
 	}, nil
 }

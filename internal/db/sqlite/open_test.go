@@ -41,7 +41,7 @@ func openBackend(t *testing.T, path string, detect func(string) (FSInfo, error),
 func pragma(t *testing.T, backend *Backend, name string) string {
 	t.Helper()
 	var value string
-	if err := backend.db.QueryRowContext(context.Background(), "PRAGMA "+name).Scan(&value); err != nil {
+	if err := backend.read.QueryRowContext(context.Background(), "PRAGMA "+name).Scan(&value); err != nil {
 		t.Fatalf("PRAGMA %s: %v", name, err)
 	}
 	return value

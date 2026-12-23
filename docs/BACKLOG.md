@@ -147,3 +147,13 @@ Unlocks when: the univariate one lets through a real case that the multivariate 
 A config file for defaults of `--db`, `--busy-timeout`, `--step`.
 
 Unlocks when: repeating the same flags becomes friction. Today shell variables solve it.
+
+---
+
+## Samplesheets for nf-core/chipseq and nf-core/atacseq
+
+`stale --samplesheet --template nfcore-chipseq|nfcore-atacseq`.
+
+Status: nf-core/rnaseq needs only the FASTQs of a sample. These two also need the replicate, and chipseq the antibody and the control of each sample, which `CONTRACT.md` §3 does not list yet, so it would have to grow in both repositories.
+
+Unlocks when: a study of one of these assays has stale results to run again.

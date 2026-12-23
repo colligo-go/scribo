@@ -48,6 +48,19 @@ func ResultRoot(table, recordKey string, lastID int64) (string, error) {
 	return encode([]any{table, json.RawMessage(recordKey), lastID})
 }
 
+func ParseResultRoot(root string) (table, recordKey string, lastID int64, err error) {
+	var parts []json.RawMessage
+	var pairs [][]*string
+	if json.Unmarshal([]byte(root), &parts) != nil || len(parts) != 3 ||
+		json.Unmarshal(parts[0], &table) != nil || table == "" ||
+		json.Unmarshal(parts[1], &pairs) != nil || len(pairs) == 0 ||
+		json.Unmarshal(parts[2], &lastID) != nil {
+		return "", "", 0, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
+			"result_inputs holds an input that is not the one of CONTRACT.md §3: "+root, "")
+	}
+	return table, string(parts[1]), lastID, nil
+}
+
 func encode(value any) (string, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)

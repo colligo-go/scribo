@@ -19,7 +19,7 @@ func (b *Backend) HistoryOf(ctx context.Context, table, recordKey, field string)
 }
 
 func (b *Backend) historyOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
-	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.read, historyTableName(table))
 	if err != nil || !exists {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (b *Backend) historyOf(ctx context.Context, table, recordKey, field string)
 	}
 	statement += " ORDER BY changed_at, id"
 
-	rows, err := b.db.QueryContext(ctx, statement, args...)
+	rows, err := b.read.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (b *Backend) RecordExists(ctx context.Context, table string, key db.Key) (b
 	if err := b.guard(); err != nil {
 		return false, err
 	}
-	columns, err := readColumns(ctx, b.db, table)
+	columns, err := readColumns(ctx, b.read, table)
 	if err != nil {
 		return false, translate(err)
 	}
@@ -67,7 +67,7 @@ func (b *Backend) RecordExists(ctx context.Context, table string, key db.Key) (b
 		return false, err
 	}
 	var found int
-	err = b.db.QueryRowContext(ctx,
+	err = b.read.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT 1 FROM %s WHERE %s LIMIT 1", quoteIdent(table), where), args...).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -91,7 +91,7 @@ func (b *Backend) Runs(ctx context.Context, ids []int64) (map[int64]db.RunInfo, 
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := b.db.QueryContext(ctx,
+	rows, err := b.read.QueryContext(ctx,
 		fmt.Sprintf(`SELECT id, tool_version, ifnull(step, ''), exit_code FROM tool_runs WHERE id IN (%s)`, placeholders), args...)
 	if err != nil {
 		return nil, translate(err)
@@ -112,12 +112,12 @@ func (b *Backend) LastRowOfRun(ctx context.Context, table string, runID int64) (
 	if err := b.guard(); err != nil {
 		return 0, false, err
 	}
-	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.read, historyTableName(table))
 	if err != nil || !exists {
 		return 0, false, err
 	}
 	var id sql.NullInt64
-	err = b.db.QueryRowContext(ctx,
+	err = b.read.QueryRowContext(ctx,
 		fmt.Sprintf(`SELECT max(id) FROM %s WHERE run_id = ?`, quoteIdent(historyTableName(table))), runID).Scan(&id)
 	return id.Int64, id.Valid, translate(err)
 }

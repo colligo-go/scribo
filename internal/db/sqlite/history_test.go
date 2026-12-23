@@ -161,18 +161,21 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 			_, err := backend.SelectRows(ctx, "rnaseq_qc", nil, []string{"note"}, 0)
 			return err
 		},
-		"ResolveSample": func(ctx context.Context) error { _, err := backend.ResolveSample(ctx, "SRR0000001"); return err },
-		"FileAt":        func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
-		"FastqsOf":      func(ctx context.Context) error { _, err := backend.FastqsOf(ctx, "SRR0000001"); return err },
-		"FastqReads":    func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
-		"RecordSignals": func(ctx context.Context) error { return backend.RecordSignals(ctx, 1, []db.Signal{{}}) },
-		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
-		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
-		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
-		"Runs":          func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
-		"LastRowOfRun":  func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
-		"BeginRun":      func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
-		"EndRun":        func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
+		"ResolveSample":    func(ctx context.Context) error { _, err := backend.ResolveSample(ctx, "SRR0000001"); return err },
+		"FileAt":           func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
+		"FastqsOf":         func(ctx context.Context) error { _, err := backend.FastqsOf(ctx, "SRR0000001"); return err },
+		"FastqReads":       func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
+		"InvalidatedFiles": func(ctx context.Context) error { _, err := backend.InvalidatedFiles(ctx); return err },
+		"Edges":            func(ctx context.Context) error { _, err := backend.Edges(ctx); return err },
+		"LastHistoryID":    func(ctx context.Context) error { _, err := backend.LastHistoryID(ctx, "rnaseq_qc", "[]"); return err },
+		"RecordSignals":    func(ctx context.Context) error { return backend.RecordSignals(ctx, 1, []db.Signal{{}}) },
+		"BeginTx":          func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
+		"HistoryOf":        func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
+		"RecordExists":     func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"Runs":             func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
+		"LastRowOfRun":     func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
+		"BeginRun":         func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
+		"EndRun":           func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
 	}
 	methods := reflect.TypeFor[db.Backend]()
 	for i := range methods.NumMethod() {
