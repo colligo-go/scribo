@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 
@@ -57,8 +56,7 @@ statement if you know better. The table is STRICT.`,
 			if err != nil {
 				return err
 			}
-			_, err = io.WriteString(command.OutOrStdout(), sqlite.CreateTable(definition))
-			return err
+			return writeOutput(command.OutOrStdout(), []byte(sqlite.CreateTable(definition)))
 		},
 	}
 	command.Flags().StringVar(&fromMultiQC, "from-multiqc", "", "multiqc_data.json to read")

@@ -61,8 +61,7 @@ sees half a file. export never writes to the database.`,
 				return err
 			}
 			if out == "" {
-				_, err = command.OutOrStdout().Write(buffer.Bytes())
-				return err
+				return writeOutput(command.OutOrStdout(), buffer.Bytes())
 			}
 			return writeFileAtomic(out, buffer.Bytes())
 		},

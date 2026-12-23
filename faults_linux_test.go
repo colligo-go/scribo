@@ -138,6 +138,39 @@ func TestFullDiskDuringAnUpsertWritesNothing(t *testing.T) {
 	}
 }
 
+func TestOutputThatDoesNotFitOnTheDiskIsAnIOError(t *testing.T) {
+	t.Parallel()
+	path := threeWrites(t)
+	tsv := writeTemp(t, "qc.tsv", "sample\treads\nS1\t12\n")
+	for name, args := range map[string][]string{
+		"query":            {"query", "--db", path, "--table", "rnaseq_qc"},
+		"export":           {"export", "--db", path, "--table", "rnaseq_qc"},
+		"log":              {"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1"},
+		"schema":           {"schema", "--from", tsv, "--table", "new_qc", "--key", "sample"},
+		"upsert --dry-run": {"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1", "note=x", "--dry-run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer full.Close()
+			command := exec.Command(binaryPath, args...)
+			var stderr bytes.Buffer
+			command.Stdout = full
+			command.Stderr = &stderr
+			command.Run()
+
+			got := result{Stderr: stderr.String(), ExitCode: command.ProcessState.ExitCode()}
+			requireFailure(t, got, 5, "io_error")
+			if !strings.Contains(got.Stderr, "cannot write the standard output") || !strings.Contains(got.Stderr, "no space left") {
+				t.Errorf("stderr = %q, want what failed and why", got.Stderr)
+			}
+		})
+	}
+}
+
 func TestFullDiskDuringAnExportLeavesNoFile(t *testing.T) {
 	t.Parallel()
 	report := syntheticReport(t, 1000, 5, 1)

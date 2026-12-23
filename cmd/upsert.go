@@ -197,6 +197,5 @@ func writeDryRun(out io.Writer, changes []writer.Change, name string) error {
 			buffer.WriteString(strings.Join(cells, "\t") + "\n")
 		}
 	}
-	_, err := out.Write(buffer.Bytes())
-	return err
+	return writeOutput(out, buffer.Bytes())
 }

@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +102,13 @@ func writeTable(out io.Writer, name string, result reader.QueryResult) error {
 	return format.TSV(out, result.Columns, result.Rows)
 }
 
+func writeOutput(out io.Writer, content []byte) error {
+	if _, err := out.Write(content); err != nil {
+		return outputError(err, "the standard output")
+	}
+	return nil
+}
+
 func refuseExisting(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return exitcode.New(exitcode.File, exitcode.CodeFileExists,
@@ -113,15 +120,22 @@ func refuseExisting(path string) error {
 }
 
 func writeFileAtomic(path string, content []byte) error {
-	mode := fs.FileMode(0o644)
+	mode, overwrite := fs.FileMode(0o666), false
 	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
+		mode, overwrite = info.Mode().Perm(), true
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".scribo-*")
+	name := "." + filepath.Base(path) + ".scribo-" + rand.Text()[:10]
+	temp, err := os.OpenFile(filepath.Join(filepath.Dir(path), name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return outputError(err, path)
 	}
-	if err := fillAndRename(temp, path, content, mode); err != nil {
+	if overwrite {
+		err = temp.Chmod(mode)
+	}
+	if err == nil {
+		err = fillAndRename(temp, path, content)
+	}
+	if err != nil {
 		temp.Close()
 		if removeErr := os.Remove(temp.Name()); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 			return outputError(removeErr, temp.Name())
@@ -131,11 +145,8 @@ func writeFileAtomic(path string, content []byte) error {
 	return nil
 }
 
-func fillAndRename(temp *os.File, path string, content []byte, mode fs.FileMode) error {
-	if _, err := io.Copy(temp, bytes.NewReader(content)); err != nil {
-		return err
-	}
-	if err := temp.Chmod(mode); err != nil {
+func fillAndRename(temp *os.File, path string, content []byte) error {
+	if _, err := temp.Write(content); err != nil {
 		return err
 	}
 	if err := temp.Sync(); err != nil {

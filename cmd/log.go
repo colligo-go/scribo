@@ -169,8 +169,7 @@ func writeLog(out io.Writer, result reader.LogResult, state bool, name string, w
 	if err != nil {
 		return err
 	}
-	_, err = out.Write(buffer.Bytes())
-	return err
+	return writeOutput(out, buffer.Bytes())
 }
 
 var runColumns = []string{"tool_version", "step", "exit_code"}

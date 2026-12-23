@@ -606,7 +606,7 @@ Formats:
 - `json`: one object per line, keys in column order, values as strings or `null`, no HTML escaping.
 - `pretty` (`query` only): aligned columns with a line of dashes under the header, a NULL as `∅`, control characters escaped as in `tsv`. Column width counts characters, not bytes.
 
-`export` writes to stdout, or to `--out PATH`. An existing `PATH` without `--overwrite` → `file_exists`, exit 4, before the database is opened. The file is written to a temporary file in the same directory, synced, closed and renamed over `PATH`, so a failure leaves `PATH` as it was and removes the temporary file; an overwritten file keeps its permissions and a new one gets `0644`. `export` has no `--limit` nor `pretty`.
+`export` writes to stdout, or to `--out PATH`. An existing `PATH` without `--overwrite` → `file_exists`, exit 4, before the database is opened. The file is written to a temporary file in the same directory, synced, closed and renamed over `PATH`, so a failure leaves `PATH` as it was and removes the temporary file; an overwritten file keeps its permissions and a new one gets those of any new file, by the umask. `export` has no `--limit` nor `pretty`.
 
 `query` and `export` never write: no `tool_runs` row, no table created, no change of journal mode, and a study archived as read-only is read as it is (§3). A reserved or missing table gets the errors of `upsert`.
 

@@ -71,8 +71,7 @@ NULL as ∅. query never writes to the database.`,
 			if err := writeTable(&buffer, flags.format, result); err != nil {
 				return err
 			}
-			_, err = command.OutOrStdout().Write(buffer.Bytes())
-			return err
+			return writeOutput(command.OutOrStdout(), buffer.Bytes())
 		},
 	}
 	flags.register(command, "tsv, json, csv or pretty")
