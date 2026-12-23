@@ -42,7 +42,7 @@ func TestConcurrentIngestsAndUpsertsKeepEveryChain(t *testing.T) {
 		group.Wait()
 		runs += ingests + upserters
 		for i, got := range results {
-			if got.ExitCode != 0 || got.Stdout != "" || strings.Contains(got.Stderr, "ERROR") || strings.Contains(got.Stderr, "reconciled") {
+			if got.ExitCode != 0 || got.Stdout != "" || strings.Contains(got.Stderr, "ERROR") || strings.Contains(got.Stderr, "reconciled") || strings.Contains(got.Stderr, "could not be closed") {
 				t.Errorf("round %d process %d: exit %d, stdout %q, stderr %q", round, i, got.ExitCode, got.Stdout, got.Stderr)
 			}
 		}
