@@ -74,7 +74,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	}
 	b.db = handle
 
-	if err := b.checkTable(ctx, "tool_runs", contract.ToolRunsDDL, "CONTRACT.md"); err != nil {
+	if err := b.checkTables(ctx, contractDocument, contract.Tables...); err != nil {
 		b.Close()
 		translated := translate(err)
 		var domain *exitcode.Error

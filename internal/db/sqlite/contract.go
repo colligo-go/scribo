@@ -9,6 +9,8 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
+const contractDocument = "CONTRACT.md"
+
 type columnInfo struct {
 	cid     int
 	name    string
@@ -38,21 +40,31 @@ func (b *Backend) EnsureContractTables(ctx context.Context) error {
 		return err
 	}
 	err := b.inTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, contract.ToolRunsDDL)
-		return err
+		for _, table := range contract.Tables {
+			if _, err := tx.ExecContext(ctx, table.DDL); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return translate(err)
 	}
-	return translate(b.checkTable(ctx, "tool_runs", contract.ToolRunsDDL, "CONTRACT.md"))
+	return translate(b.checkTables(ctx, contractDocument, contract.Tables...))
 }
 
-func (b *Backend) checkTable(ctx context.Context, table, ddl, document string) error {
-	exists, err := tableExistsInAnyCase(ctx, b.db, table)
-	if err != nil {
-		return err
+func (b *Backend) checkTables(ctx context.Context, document string, tables ...contract.Table) error {
+	var existing []contract.Table
+	for _, table := range tables {
+		exists, err := tableExistsInAnyCase(ctx, b.db, table.Name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			existing = append(existing, table)
+		}
 	}
-	if !exists {
+	if len(existing) == 0 {
 		return nil
 	}
 
@@ -62,22 +74,23 @@ func (b *Backend) checkTable(ctx context.Context, table, ddl, document string) e
 	}
 	defer reference.Close()
 	reference.SetMaxOpenConns(1)
-	if _, err := reference.ExecContext(ctx, ddl); err != nil {
-		return err
-	}
-
-	actual, err := describeTable(ctx, b.db, table)
-	if err != nil {
-		return err
-	}
-	expected, err := describeTable(ctx, reference, table)
-	if err != nil {
-		return err
-	}
-	if difference := firstDifference(actual, expected); difference != "" {
-		return exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
-			fmt.Sprintf("%s differs from %s: %s", table, document, difference),
-			"the database was created by an incompatible tool or version")
+	for _, table := range existing {
+		if _, err := reference.ExecContext(ctx, table.DDL); err != nil {
+			return err
+		}
+		actual, err := describeTable(ctx, b.db, table.Name)
+		if err != nil {
+			return err
+		}
+		expected, err := describeTable(ctx, reference, table.Name)
+		if err != nil {
+			return err
+		}
+		if difference := firstDifference(actual, expected); difference != "" {
+			return exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
+				fmt.Sprintf("%s differs from %s: %s", table.Name, document, difference),
+				"the database was created by an incompatible tool or version")
+		}
 	}
 	return nil
 }

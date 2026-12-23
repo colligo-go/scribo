@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/colligo-go/scribo/internal/contract"
 )
 
 func quoteIdent(name string) string {
@@ -43,16 +45,16 @@ func (b *Backend) EnsureHistoryTable(ctx context.Context, table string) error {
 	if err := b.guard(); err != nil {
 		return err
 	}
-	ddl := historyDDL(table)
-	if err := b.checkTable(ctx, historyTableName(table), ddl, "SPEC §4"); err != nil {
+	history := contract.Table{Name: historyTableName(table), DDL: historyDDL(table)}
+	if err := b.checkTables(ctx, "SPEC §4", history); err != nil {
 		return translate(err)
 	}
 	err := b.inTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, ddl)
+		_, err := tx.ExecContext(ctx, history.DDL)
 		return err
 	})
 	if err != nil {
 		return translate(err)
 	}
-	return translate(b.checkTable(ctx, historyTableName(table), ddl, "SPEC §4"))
+	return translate(b.checkTables(ctx, "SPEC §4", history))
 }

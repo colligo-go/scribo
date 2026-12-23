@@ -17,9 +17,18 @@ func document(t *testing.T) string {
 	return string(doc)
 }
 
-func TestToolRunsDDLMatchesContractDocument(t *testing.T) {
-	if !strings.Contains(document(t), ToolRunsDDL) {
-		t.Error("ToolRunsDDL does not appear verbatim in docs/CONTRACT.md")
+func TestTablesMatchContractDocument(t *testing.T) {
+	doc := document(t)
+	for _, table := range Tables {
+		if !strings.HasPrefix(table.DDL, "CREATE TABLE IF NOT EXISTS "+table.Name+" (") {
+			t.Errorf("the DDL of %s creates another table", table.Name)
+		}
+		if !strings.Contains(doc, "\n```sql\n"+table.DDL+"\n```\n") {
+			t.Errorf("the DDL of %s is not, word for word, a block of docs/CONTRACT.md", table.Name)
+		}
+	}
+	if blocks := strings.Count(doc, "\n```sql\n"); blocks != len(Tables) {
+		t.Errorf("docs/CONTRACT.md defines %d tables, the code %d", blocks, len(Tables))
 	}
 }
 
