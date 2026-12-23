@@ -483,7 +483,7 @@ Vocabulary per `CONTRACT.md` §5. Evaluation over the record's state **after** t
 
 - Rule satisfied → nothing.
 - Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved.
-- An `input.*` rule without an input under Colligo's custody → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
+- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5) → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
 
 Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded.
 
@@ -493,14 +493,16 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 ### Declaration
 
-`--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`:
+`--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`, one for each field the write names (`CONTRACT.md` §3):
 
 1. `FileRoot(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there.
 2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
 
-`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results.
+`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results. Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks.
 
-`--input-field FIELD` restricts the following edges to one field; without it, the whole record depends on the input.
+`--input-field FIELD` restricts the following edges to one field; without it, they go to every field of the write.
+
+The last edges of a field replace the ones before: a result made again from the new FASTQ no longer depends on the old one. They are written for a field whose value did not change too, and not at all when the field already has those same edges, so repeating a write adds nothing. A write without `--input` declares nothing and leaves the edges as they are.
 
 ### Graph
 
@@ -559,9 +561,9 @@ Flags of Slice 1:
 
 `FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db`, `--table` or `--key`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals`, `samples`, `files`, `facts` or `study_meta`, ends in `_history` or starts with `sqlite_`, compared without regard to case. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
 
-`--sample S` resolves through Colligo's `samples` table and adds the key `sample=<id>`. `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
+`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3). `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
 
 In `--batch`, the special columns `_sample` and `_input` (a `;`-separated list) play the role of the flags per line.
 

@@ -85,7 +85,7 @@ func buildSchema(command *cobra.Command, table, fromTSV, fromMultiQC, module str
 	}
 	if validate.Reserved(table) {
 		return db.TableDefinition{}, exitcode.New(exitcode.Database, exitcode.CodeReservedTable,
-			fmt.Sprintf("%s is a reserved table", table), "Scribo and Colligo own this table; name a data table")
+			fmt.Sprintf("%s is a reserved table", table), "Scribo and Colligo keep this name for themselves; a data table needs another one")
 	}
 
 	if fromMultiQC != "" {

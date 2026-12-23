@@ -75,12 +75,18 @@ It depends on Colligo's Slice 3: a store with `samples`, `files` and `facts`.
 
 The thesis of the project. It requires Colligo at its Slice 3 (store with `samples`, `files`, `facts`).
 
-Scope: `--sample` resolved against `samples`; `--input` storing `result_inputs` with Colligo's root or a computed one; `scribo.rules.toml` and input × result invariants; `suspect` signal on violation; `stale` with graph and `--samplesheet`; `query --with-staleness`.
+Scope: `--sample` resolved against `samples`; `--input` storing `result_inputs` with Colligo's root or a computed one; `ingest multiqc --map-sample colligo`; `scribo.rules.toml` and input × result invariants; `suspect` signal on violation; `stale` with graph and `--samplesheet`; `query --with-staleness`.
+
+It comes in three PRs:
+
+1. The ground. A review of Slices 0 to 2 found four ways to store wrong data, and `result_inputs` keeps table names and record keys for good, so they go first: a table name in another letter case, one row with two record keys, a sample id turned into a number by `schema --from`, and writes to Colligo's own tables. With them, `CONTRACT.md` version 3 and the smaller findings of the review.
+2. Provenance and rules.
+3. `stale`.
 
 Criterion:
 
 - `Mapped_Reads` greater than the FASTQ's reads is refused with exit 3 and a signal stored.
-- Marking a FASTQ as `superseded` in Colligo makes stale exactly the results that depend on it, including by chain between results.
+- Marking a FASTQ as `superseded` in Colligo makes stale exactly the results that depend on it, including by chain between results, and writing them again from the new FASTQ leaves nothing stale.
 - `stale --samplesheet` generates an nf-core samplesheet with only the affected samples, and nf-core/rnaseq accepts it.
 
 ---

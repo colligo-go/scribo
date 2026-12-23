@@ -92,7 +92,9 @@ Injective is half of it: one row must also have one key. SQLite decides which ro
 
 ### Provenance per value
 
-`upsert --input file` stores edges in `result_inputs`: the record, or the field, depends on that file's BLAKE3 root. If the file is under Colligo's custody, the root comes from `files`; if not, Scribo computes it itself, in a single read. The root is the BLAKE3 hash of the whole file, the same value Colligo stores, so the two match without sharing code; a test compares Scribo's root with one written by Colligo. No value needs provenance, but whoever declares it gains invalidation and invariants.
+`upsert --input file` stores edges in `result_inputs`: each field of the write depends on that file's BLAKE3 root. If the file is under Colligo's custody, the root comes from `files`; if not, Scribo computes it itself, in a single read. The root is the BLAKE3 hash of the whole file, the same value Colligo stores, so the two match without sharing code; a test compares Scribo's root with one written by Colligo. No value needs provenance, but whoever declares it gains invalidation and invariants.
+
+The last inputs declared for a field are the ones that count. In the first design the edges only added up, so a sample processed again from the new FASTQ kept its edge to the old one and stayed stale for ever. A result used as an input is stored with the `id` of its last history row, so that what was built on it becomes stale when that result changes, and not only when a file at the start of the chain does. The `id` and not the time, because two nodes of a cluster do not share a clock and ids grow in the order of the commits.
 
 ### Staleness is reachability
 

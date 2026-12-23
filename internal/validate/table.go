@@ -3,26 +3,19 @@ package validate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
-var reservedTables = map[string]bool{
-	"tool_runs":     true,
-	"result_inputs": true,
-	"input_signals": true,
-	"samples":       true,
-	"files":         true,
-	"facts":         true,
-	"study_meta":    true,
-}
-
 func Reserved(table string) bool {
 	lower := strings.ToLower(table)
-	return reservedTables[lower] ||
+	return lower == "tool_runs" || lower == "result_inputs" || lower == "input_signals" ||
+		slices.Contains(contract.ColligoTables, lower) ||
 		strings.HasSuffix(lower, "_history") ||
 		strings.HasPrefix(lower, "sqlite_")
 }
@@ -71,7 +64,7 @@ func tableColumns(ctx context.Context, backend db.Backend, table string) (map[st
 	if Reserved(table) {
 		return nil, nil, exitcode.New(exitcode.Database, exitcode.CodeReservedTable,
 			fmt.Sprintf("%s is a reserved table", table),
-			"Scribo and Colligo own this table; name a data table")
+			"Scribo and Colligo keep this name for themselves; a data table needs another one")
 	}
 	exists, err := backend.TableExists(ctx, table)
 	if err != nil {
