@@ -305,7 +305,7 @@ func (t *Tx) insert(ctx context.Context, table string, byName map[string]db.Colu
 }
 
 func (t *Tx) ProjectedRow(ctx context.Context, table string, recordKey string) (db.Row, error) {
-	exists, err := t.owner.tableExists(ctx, t.tx, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
 	if err != nil {
 		return nil, err
 	}

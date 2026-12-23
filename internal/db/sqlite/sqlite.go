@@ -120,7 +120,10 @@ func (b *Backend) TableExists(ctx context.Context, table string) (bool, error) {
 	if err := b.guard(); err != nil {
 		return false, err
 	}
-	return b.tableExists(ctx, b.db, table)
+	var found int
+	err := b.db.QueryRowContext(ctx,
+		"SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", table).Scan(&found)
+	return found == 1, translate(err)
 }
 
 func (b *Backend) Tables(ctx context.Context) ([]string, error) {
@@ -153,7 +156,7 @@ func (b *Backend) guard() error {
 	return nil
 }
 
-func (b *Backend) tableExists(ctx context.Context, q querier, table string) (bool, error) {
+func tableExistsInAnyCase(ctx context.Context, q querier, table string) (bool, error) {
 	var found int
 	err := q.QueryRowContext(ctx,
 		"SELECT 1 FROM sqlite_schema WHERE type='table' AND name = ? COLLATE NOCASE", table).Scan(&found)

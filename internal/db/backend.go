@@ -131,6 +131,10 @@ type Backend interface {
 	// never writes to stderr itself; the command layer prints these.
 	Warnings() []exitcode.Warning
 
+	// TableExists reports whether a table has exactly this name. SQLite
+	// itself takes RNASEQ_QC for rnaseq_qc, but the name also makes the name
+	// of the history table and the root of a result, so one table must have
+	// one spelling.
 	TableExists(ctx context.Context, table string) (bool, error)
 
 	// Tables lists the names of every table of the database, in alphabetical

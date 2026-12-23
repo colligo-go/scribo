@@ -19,7 +19,7 @@ func (b *Backend) HistoryOf(ctx context.Context, table, recordKey, field string)
 }
 
 func (b *Backend) historyOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
-	exists, err := b.tableExists(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
 	if err != nil || !exists {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (b *Backend) LastRowOfRun(ctx context.Context, table string, runID int64) (
 	if err := b.guard(); err != nil {
 		return db.HistoryRow{}, false, err
 	}
-	exists, err := b.tableExists(ctx, b.db, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, b.db, historyTableName(table))
 	if err != nil || !exists {
 		return db.HistoryRow{}, false, err
 	}

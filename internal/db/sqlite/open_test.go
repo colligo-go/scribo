@@ -267,7 +267,7 @@ func TestTableExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for table, want := range map[string]bool{"results": true, "nope": false} {
+	for table, want := range map[string]bool{"results": true, "nope": false, "RESULTS": false} {
 		got, err := backend.TableExists(context.Background(), table)
 		if err != nil {
 			t.Fatalf("TableExists(%q): %v", table, err)

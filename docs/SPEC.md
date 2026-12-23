@@ -130,6 +130,8 @@ type Tx interface {
 
 `HistoryOf`, `RecordExists`, `Runs` and `LastRowOfRun` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
 
+`TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
+
 While a `Tx` is open, every method of the `Backend` returns an `internal` error, because the pool holds one connection and the call would otherwise wait for ever. Every identifier that comes from the user is quoted with `quoteIdent` (double quotes, an embedded quote doubled); values always go as `?` parameters.
 
 `Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes.

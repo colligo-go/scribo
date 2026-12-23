@@ -120,6 +120,47 @@ func TestMissingTableSuggestsANearbyOne(t *testing.T) {
 	}
 }
 
+func TestTableNameInAnotherCaseIsRefusedByEveryCommand(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, qcTable)
+	key := []string{"--key", "sample=S1", "--key", "replicate=1"}
+
+	for name, args := range map[string][]string{
+		"upsert":  append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x"}, key...),
+		"dry-run": append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x", "--dry-run"}, key...),
+		"log":     append([]string{"log", "--db", path, "--table", "RNASEQ_QC"}, key...),
+		"query":   {"query", "--db", path, "--table", "RNASEQ_QC"},
+		"export":  {"export", "--db", path, "--table", "RNASEQ_QC"},
+		"ingest":  {"ingest", "multiqc", "--db", path, "--table", "RNASEQ_QC", multiqcFixture},
+	} {
+		got := runScribo(t, args...)
+		if got.ExitCode != 2 || !strings.Contains(got.Stderr, "ERROR [table_not_found]") || !strings.Contains(got.Stderr, `→ did you mean "rnaseq_qc"?`) {
+			t.Errorf("%s: exit %d, stderr %q, want exit 2 table_not_found naming rnaseq_qc", name, got.ExitCode, got.Stderr)
+		}
+	}
+	if got := scalar(t, path, "SELECT count(*) FROM sqlite_schema WHERE name LIKE '%history%' OR name = 'tool_runs'"); got != "0" {
+		t.Errorf("tables created by a refused name = %s, want 0", got)
+	}
+}
+
+func TestHistoryTableCreatedInAnotherCaseStillWorks(t *testing.T) {
+	t.Parallel()
+	path := seeded(t)
+	mustExec(t, path, "ALTER TABLE rnaseq_qc_history RENAME TO renamed")
+	mustExec(t, path, "ALTER TABLE renamed RENAME TO RNASEQ_QC_history")
+	mustExec(t, path, "UPDATE rnaseq_qc SET note = 'edited'")
+
+	requireReconcileWarning(t, upsertS1(t, path, "note=again"), "note")
+
+	requireChain(t, path)
+	if lines := requireData(t, logS1(t, path, "--field", "note")); len(lines) != 4 {
+		t.Errorf("log printed %q, want the header and three changes", lines)
+	}
+	if got := logS1(t, path, "--field", "note", "--at", "run:1"); got.ExitCode != 0 || !strings.Contains(got.Stdout, "note\tok\t") {
+		t.Errorf("log --at run:1: exit %d, stdout %q, stderr %q, want the value of the first run", got.ExitCode, got.Stdout, got.Stderr)
+	}
+}
+
 func TestMissingTableListsTheDataTablesOnly(t *testing.T) {
 	t.Parallel()
 	path := newDB(t, qcTable, `CREATE TABLE samples_extra (a TEXT, UNIQUE(a))`, `CREATE TABLE samples (id TEXT)`)
