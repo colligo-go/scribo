@@ -33,7 +33,7 @@ func TestRecordKeyCanonicalForm(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := RecordKey(test.key)
+			got, err := RecordKey(nil, test.key)
 			if err != nil {
 				t.Fatalf("RecordKey: %v", err)
 			}
@@ -68,14 +68,14 @@ func TestRecordKeyEscapingIsPinned(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			asValue, err := RecordKey(db.Key{"f": text(test.raw)})
+			asValue, err := RecordKey(nil, db.Key{"f": text(test.raw)})
 			if err != nil {
 				t.Fatalf("RecordKey: %v", err)
 			}
 			if want := `[["f",` + test.encoded + `]]`; asValue != want {
 				t.Errorf("as value: got %q, want %q", asValue, want)
 			}
-			asName, err := RecordKey(db.Key{test.raw: text("v")})
+			asName, err := RecordKey(nil, db.Key{test.raw: text("v")})
 			if err != nil {
 				t.Fatalf("RecordKey: %v", err)
 			}
@@ -94,7 +94,7 @@ func TestRecordKeyIndependentOfInsertionOrder(t *testing.T) {
 		for _, i := range rand.Perm(len(names)) {
 			key[names[i]] = text(names[i] + "-value")
 		}
-		got, err := RecordKey(key)
+		got, err := RecordKey(nil, key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestRecordKeyDifficultValuesDoNotCollide(t *testing.T) {
 	}
 	seen := map[string]int{}
 	for i, key := range keys {
-		got, err := RecordKey(key)
+		got, err := RecordKey(nil, key)
 		if err != nil {
 			t.Fatalf("key %d: %v", i, err)
 		}
@@ -143,7 +143,7 @@ func TestRecordKeyDifficultValuesDoNotCollide(t *testing.T) {
 func TestRecordKeyEmptyTextTypedNullAndNullAreDistinct(t *testing.T) {
 	keys := []string{}
 	for _, value := range []db.Value{text(""), text("null"), null} {
-		got, err := RecordKey(db.Key{"a": value})
+		got, err := RecordKey(nil, db.Key{"a": value})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestRecordKeyRefusals(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := RecordKey(test.key)
+			got, err := RecordKey(nil, test.key)
 			if err == nil {
 				t.Fatalf("got %q, want an error", got)
 			}
@@ -186,7 +186,7 @@ func TestRecordKeyRefusals(t *testing.T) {
 }
 
 func TestRecordKeyNullIgnoresRaw(t *testing.T) {
-	got, err := RecordKey(db.Key{"a": db.Value{Raw: "\xff", IsNull: true}})
+	got, err := RecordKey(nil, db.Key{"a": db.Value{Raw: "\xff", IsNull: true}})
 	if err != nil {
 		t.Fatalf("RecordKey: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestRecordKeyDistinctRandomKeysGiveDistinctStrings(t *testing.T) {
 				key[piece()] = text(piece())
 			}
 		}
-		got, err := RecordKey(key)
+		got, err := RecordKey(nil, key)
 		if err != nil {
 			t.Fatalf("RecordKey(%v): %v", key, err)
 		}
@@ -252,7 +252,7 @@ func FuzzRecordKey(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, nameA, valueA string, nullA bool, nameB, valueB string, nullB bool) {
 		key := buildKey(nameA, valueA, nullA, nameB, valueB, nullB)
-		got, err := RecordKey(key)
+		got, err := RecordKey(nil, key)
 		if err != nil {
 			if len(key) != 0 && !hasInvalidUTF8(key) {
 				t.Fatalf("refused a valid non-empty key %v: %v", key, err)

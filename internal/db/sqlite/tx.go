@@ -93,7 +93,11 @@ func keyPredicate(table string, byName map[string]db.Column, key db.Key) (string
 		if err != nil {
 			return "", nil, err
 		}
-		terms = append(terms, quoteIdent(name)+" IS ?")
+		term := quoteIdent(name) + " IS ?"
+		if column.Collation != "" {
+			term += " COLLATE " + quoteIdent(column.Collation)
+		}
+		terms = append(terms, term)
 		args = append(args, bound)
 	}
 	return strings.Join(terms, " AND "), args, nil

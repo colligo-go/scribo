@@ -12,7 +12,7 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
-func RecordKey(key db.Key) (string, error) {
+func RecordKey(columns map[string]db.Column, key db.Key) (string, error) {
 	if len(key) == 0 {
 		return "", exitcode.New(exitcode.Usage, exitcode.CodeUsage,
 			"record key has no fields",
@@ -27,7 +27,7 @@ func RecordKey(key db.Key) (string, error) {
 
 	pairs := make([][]any, 0, len(names))
 	for _, name := range names {
-		value := key[name]
+		value := db.Fold(columns[name], key[name])
 		if !utf8.ValidString(name) {
 			return "", invalidUTF8("a field name")
 		}

@@ -65,7 +65,7 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 	if err != nil {
 		return LogResult{}, err
 	}
-	recordKey, err := history.RecordKey(key)
+	recordKey, err := history.RecordKey(columns, key)
 	if err != nil {
 		return LogResult{}, err
 	}

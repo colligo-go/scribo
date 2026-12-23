@@ -44,13 +44,29 @@ func readColumns(ctx context.Context, q querier, table string) ([]db.Column, err
 		column.Declared = column.DeclaredType != ""
 		columns = append(columns, column)
 	}
-	return columns, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	_, collations, err := readKeyIndexes(ctx, q, table)
+	if err != nil {
+		return nil, err
+	}
+	for i := range columns {
+		columns[i].Collation = collations[columns[i].Name]
+	}
+	return columns, nil
 }
 
 type tableColumn struct {
 	name         string
 	declaredType string
 	pk           int
+}
+
+type indexColumn struct {
+	name      string
+	collation string
 }
 
 func (b *Backend) UniqueKeys(ctx context.Context, table string) ([][]string, error) {
@@ -66,25 +82,9 @@ func readUniqueKeys(ctx context.Context, q querier, table string) ([][]string, e
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[int]string, len(columns))
-	for cid, column := range columns {
-		names[cid] = column.name
-	}
-
-	indexes, err := uniqueIndexNames(ctx, q, table)
+	keys, _, err := readKeyIndexes(ctx, q, table)
 	if err != nil {
 		return nil, err
-	}
-
-	var keys [][]string
-	for _, index := range indexes {
-		key, plain, err := indexColumns(ctx, q, index, names)
-		if err != nil {
-			return nil, err
-		}
-		if plain && len(key) > 0 {
-			keys = append(keys, key)
-		}
 	}
 	if alias := rowidAlias(columns); alias != "" {
 		keys = append(keys, []string{alias})
@@ -110,44 +110,57 @@ func readTableColumns(ctx context.Context, q querier, table string) ([]tableColu
 	return columns, rows.Err()
 }
 
-func uniqueIndexNames(ctx context.Context, q querier, table string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, `SELECT name FROM pragma_index_list(?) WHERE "unique" = 1 AND partial = 0 ORDER BY seq`, table)
+func readKeyIndexes(ctx context.Context, q querier, table string) ([][]string, map[string]string, error) {
+	indexes, err := readUniqueIndexes(ctx, q, table)
+	if err != nil {
+		return nil, nil, err
+	}
+	var keys [][]string
+	collations := map[string]string{}
+	for _, index := range indexes {
+		if slices.ContainsFunc(index, func(column indexColumn) bool {
+			known, ok := collations[column.name]
+			return ok && known != column.collation
+		}) {
+			continue
+		}
+		key := make([]string, len(index))
+		for i, column := range index {
+			key[i] = column.name
+			collations[column.name] = column.collation
+		}
+		keys = append(keys, key)
+	}
+	return keys, collations, nil
+}
+
+func readUniqueIndexes(ctx context.Context, q querier, table string) ([][]indexColumn, error) {
+	rows, err := q.QueryContext(ctx, `SELECT i.seq, x.name, upper(x.coll)
+		FROM pragma_index_list(?) AS i, pragma_index_xinfo(i.name) AS x
+		WHERE i."unique" = 1 AND i.partial = 0 AND x."key" = 1
+		  AND NOT EXISTS (SELECT 1 FROM pragma_index_xinfo(i.name) WHERE "key" = 1 AND cid < 0)
+		ORDER BY i.seq DESC, x.seqno`, table)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var names []string
+	var indexes [][]indexColumn
+	current := -1
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var seq int
+		var column indexColumn
+		if err := rows.Scan(&seq, &column.name, &column.collation); err != nil {
 			return nil, err
 		}
-		names = append(names, name)
-	}
-	return names, rows.Err()
-}
-
-func indexColumns(ctx context.Context, q querier, index string, names map[int]string) ([]string, bool, error) {
-	rows, err := q.QueryContext(ctx, `SELECT cid FROM pragma_index_info(?) ORDER BY seqno`, index)
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-
-	var key []string
-	for rows.Next() {
-		var cid int
-		if err := rows.Scan(&cid); err != nil {
-			return nil, false, err
+		if seq != current {
+			indexes = append(indexes, nil)
+			current = seq
 		}
-		name, ok := names[cid]
-		if !ok {
-			return nil, false, nil
-		}
-		key = append(key, name)
+		last := len(indexes) - 1
+		indexes[last] = append(indexes[last], column)
 	}
-	return key, true, rows.Err()
+	return indexes, rows.Err()
 }
 
 func rowidAlias(columns []tableColumn) string {

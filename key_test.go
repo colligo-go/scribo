@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,52 @@ func TestKeyOnATableWithoutUniqueKeyIsRefused(t *testing.T) {
 
 	if got := scalar(t, path, "SELECT count(*) FROM sqlite_schema WHERE name IN ('tool_runs', 'rnaseq_qc_history')"); got != "0" {
 		t.Errorf("tables created by a refused key = %s, want 0", got)
+	}
+}
+
+func TestKeyOfACaseInsensitiveColumnIsOneRecord(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, `CREATE TABLE rnaseq_qc (sample TEXT COLLATE NOCASE, note TEXT, UNIQUE(sample))`)
+
+	requireSuccess(t, upsert(t, path, "--key", "sample=Srr1", "note=a"))
+	requireSuccess(t, upsert(t, path, "--key", "sample=SRR1", "note=b"))
+
+	if got := fmt.Sprint(query(t, path, "SELECT sample, note FROM rnaseq_qc")); got != "[[Srr1 b]]" {
+		t.Errorf("rows = %s, want the one row with its first spelling", got)
+	}
+	want := `[[[["sample","SRR1"]] NULL a scribo] [[["sample","SRR1"]] a b scribo]]`
+	if got := fmt.Sprint(query(t, path, "SELECT record_key, old_value, new_value, source FROM rnaseq_qc_history ORDER BY id")); got != want {
+		t.Errorf("history = %s, want %s", got, want)
+	}
+	got := runScribo(t, "log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=srr1")
+	if lines := requireData(t, got); len(lines) != 3 {
+		t.Errorf("log printed %q, want the header and both writes", lines)
+	}
+}
+
+func TestKeyThatSQLiteWouldTurnIntoAnotherNumberIsRefused(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, `CREATE TABLE rnaseq_qc (sample STRING, note TEXT, UNIQUE(sample))`)
+	requireSuccess(t, upsert(t, path, "--key", "sample=12", "note=a"))
+	before := snapshot(t, path, "rnaseq_qc", "rnaseq_qc_history", "tool_runs")
+
+	for given, message := range map[string]string{
+		"0012":   `sample is STRING, and SQLite would store "0012" as the number 12`,
+		"12E456": `sample is STRING, and SQLite reads "12E456" as a number too large to store`,
+	} {
+		for _, args := range [][]string{
+			{"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=" + given, "note=b"},
+			{"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=" + given},
+		} {
+			got := runScribo(t, args...)
+			requireFailure(t, got, 3, "invalid_value")
+			if !strings.Contains(got.Stderr, message+"\n→ declare the column TEXT") {
+				t.Errorf("%s: stderr = %q, want %q and the fix", args[0], got.Stderr, message)
+			}
+		}
+	}
+	if after := snapshot(t, path, "rnaseq_qc", "rnaseq_qc_history", "tool_runs"); after != before {
+		t.Errorf("state changed:\nbefore %s\nafter  %s", before, after)
 	}
 }
 

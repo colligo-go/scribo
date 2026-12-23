@@ -88,6 +88,8 @@ The shell removes quotes before the program sees the argument: `FIELD="null"` an
 
 `k=v,k2=v2` collides when a value contains `,` or `=`: different records, same history key. The canonical key becomes a JSON array of pairs ordered by field name, `[["accession","ENCFF001"],["replicate","1"]]`, serialised without spaces. Injective by construction.
 
+Injective is half of it: one row must also have one key. SQLite decides which rows are the same by the collation and the stored type of the unique key, so under `NOCASE` `S1` and `s1` are one row, and its history split in two, with a reconciliation of a change nobody had made. The key is therefore folded by the rules of the unique key before it is encoded (`SPEC.md` §4). Reading the text back from the stored row would also give one key, until someone corrects the case of a sample outside Scribo, or deletes the row and writes it again; the folded key survives both. The fold is to upper case because accessions are written in it. A column that would turn `0012` into 12 is refused, not folded: there the two spellings are two samples and it is the table that is wrong.
+
 ### Provenance per value
 
 `upsert --input file` stores edges in `result_inputs`: the record, or the field, depends on that file's BLAKE3 root. If the file is under Colligo's custody, the root comes from `files`; if not, Scribo computes it itself, in a single read. The root is the BLAKE3 hash of the whole file, the same value Colligo stores, so the two match without sharing code; a test compares Scribo's root with one written by Colligo. No value needs provenance, but whoever declares it gains invalidation and invariants.

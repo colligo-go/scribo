@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,18 +21,28 @@ var (
 	commaAsDecimalPoint = regexp.MustCompile(`^[+-]?\d+,\d+$`)
 )
 
-// Coerce turns a user-supplied Value into the Go value to bind to column.
+const sqliteSpaces = " \t\n\v\f\r"
+
+// Coerce turns a user-supplied Value into the Go value to bind to column,
+// which is the value SQLite then stores: nothing is left for its own
+// conversion to decide, so the canonical form of a key never differs from the
+// key of the row.
 //
 // A real NULL becomes nil. A numeric column (INTEGER or REAL affinity, or a
-// NUMERIC column declared as NUMERIC or DECIMAL) takes a number: int64 when
-// the text is an integer that fits in 64 bits, float64 otherwise, and
-// anything that is not a plain decimal literal is an invalid_value error. An
-// INTEGER column refuses an integer that overflows; a REAL or NUMERIC column
-// reads it as a float, since Render writes a float such as 1e19 as the plain
-// "10000000000000000000" and that text must be accepted back. Every other column, dates and
-// booleans included, takes the text unchanged: SQLite gives DATE, DATETIME
-// and BOOLEAN columns NUMERIC affinity only by elimination, and refusing a
-// date for not being a number would be wrong.
+// NUMERIC column declared as NUMERIC or DECIMAL) takes a number, and anything
+// that is not a plain decimal literal is an invalid_value error. An INTEGER
+// column binds an int64 and refuses an integer that overflows; a REAL column
+// binds a float64, integers included; a NUMERIC column binds an int64 when
+// the number is an integer that fits in 64 bits and a float64 otherwise.
+// Render writes a float such as 1e19 as the plain "10000000000000000000", and
+// that text is accepted back.
+//
+// Every other column takes the text unchanged, with one exception. SQLite
+// gives DATE, DATETIME, BOOLEAN and STRING columns NUMERIC affinity by
+// elimination, and stores a text that reads as a number, such as "007", as
+// that number. Coerce binds the number it would store. Refusing a date for
+// not being a number would be wrong; a number too large to store would become
+// infinite in silence, and is refused.
 //
 // The literal grammar is checked before strconv sees the text, because
 // strconv.ParseFloat also accepts "NaN", "Inf", hexadecimal floats and
@@ -41,7 +52,17 @@ func Coerce(column Column, v Value) (any, error) {
 		return nil, nil
 	}
 	if !IsNumeric(column) {
-		return v.Raw, nil
+		text := strings.Trim(v.Raw, sqliteSpaces)
+		if column.Affinity != "NUMERIC" || !decimalLiteral.MatchString(text) {
+			return v.Raw, nil
+		}
+		number, err := storedNumber(column.Affinity, text)
+		if err != nil {
+			return nil, exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
+				fmt.Sprintf("%s is %s, and SQLite reads %q as a number too large to store", column.Name, column.DeclaredType, v.Raw),
+				"declare the column TEXT to keep the text as it is written")
+		}
+		return number, nil
 	}
 
 	if column.Affinity == "INTEGER" {
@@ -58,14 +79,23 @@ func Coerce(column Column, v Value) (any, error) {
 	if !decimalLiteral.MatchString(v.Raw) {
 		return nil, notANumber(column, v)
 	}
-	if integerLiteral.MatchString(v.Raw) {
-		if n, err := strconv.ParseInt(v.Raw, 10, 64); err == nil {
-			return n, nil
-		}
-	}
-	f, err := strconv.ParseFloat(v.Raw, 64)
+	number, err := storedNumber(column.Affinity, v.Raw)
 	if err != nil {
 		return nil, notANumber(column, v)
+	}
+	return number, nil
+}
+
+func storedNumber(affinity, text string) (any, error) {
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || affinity == "REAL" {
+		return f, err
+	}
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return n, nil
+	}
+	if f == math.Trunc(f) && f >= math.MinInt64 && f < math.MaxInt64 {
+		return int64(f), nil
 	}
 	return f, nil
 }

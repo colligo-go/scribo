@@ -2,6 +2,7 @@ package db
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestCoerce(t *testing.T) {
 		{"empty into integer", "INTEGER", "", nil, true},
 
 		{"real", "REAL", "94.3", 94.3, false},
-		{"integer into real", "REAL", "5", int64(5), false},
+		{"integer into real", "REAL", "5", 5.0, false},
 		{"leading dot", "REAL", ".5", 0.5, false},
 		{"trailing dot", "REAL", "5.", 5.0, false},
 		{"exponent", "REAL", "1e3", 1000.0, false},
@@ -53,10 +54,27 @@ func TestCoerce(t *testing.T) {
 		{"lone sign", "REAL", "-", nil, true},
 		{"lone dot", "REAL", ".", nil, true},
 
-		{"decimal", "DECIMAL(10,2)", "3.0", 3.0, false},
+		{"whole decimal", "DECIMAL(10,2)", "3.0", int64(3), false},
 		{"decimal word", "DECIMAL(10,2)", "abc", nil, true},
 		{"numeric", "NUMERIC", "7", int64(7), false},
 
+		{"integer that a float cannot hold into real", "REAL", "9007199254740993", 9007199254740992.0, false},
+		{"integer that a float cannot hold into numeric", "NUMERIC", "9007199254740993", int64(9007199254740993), false},
+		{"decimal into numeric", "NUMERIC", "3.5", 3.5, false},
+		{"whole exponent into numeric", "NUMERIC", "4.611686018427387904e18", int64(1 << 62), false},
+		{"smallest integer as a float into numeric", "NUMERIC", "-9.223372036854775808e18", int64(math.MinInt64), false},
+		{"one past the largest integer into numeric", "NUMERIC", "9223372036854775808.0", 9223372036854775808.0, false},
+		{"negative zero into numeric", "NUMERIC", "-0.0", int64(0), false},
+		{"range overflow into numeric", "NUMERIC", "1e999", nil, true},
+
+		{"string that reads as an integer", "STRING", "007", int64(7), false},
+		{"string that reads as a float", "STRING", "1.10", 1.1, false},
+		{"string that reads as a number between spaces", "STRING", " \t7\n", int64(7), false},
+		{"string that overflows a number", "STRING", "12E456", nil, true},
+		{"string", "STRING", "S007", "S007", false},
+		{"compact date", "DATE", "20261106", int64(20261106), false},
+		{"digits in text", "TEXT", "007", "007", false},
+		{"digits in an untyped column", "", "007", "007", false},
 		{"datetime", "DATETIME", "2026-11-06 12:00:00", "2026-11-06 12:00:00", false},
 		{"datetime word", "DATETIME", "abc", "abc", false},
 		{"boolean", "BOOLEAN", "yes", "yes", false},

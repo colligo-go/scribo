@@ -97,9 +97,15 @@ func tableColumns(ctx context.Context, backend db.Backend, table string) (map[st
 func CanonicalKey(columns map[string]db.Column, key db.Key) (db.Key, error) {
 	canonical := make(db.Key, len(key))
 	for name, value := range key {
-		converted, err := db.Canonical(columns[name], value)
+		column := columns[name]
+		converted, err := db.Canonical(column, value)
 		if err != nil {
 			return nil, err
+		}
+		if !converted.Equal(value) && !db.IsNumeric(column) {
+			return nil, exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
+				fmt.Sprintf("%s is %s, and SQLite would store %q as the number %s", name, column.DeclaredType, value.Raw, converted.Raw),
+				"declare the column TEXT to keep the key as it is written")
 		}
 		canonical[name] = converted
 	}

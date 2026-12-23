@@ -1,6 +1,9 @@
 package db
 
-import "testing"
+import (
+	"testing"
+	"unicode/utf8"
+)
 
 var fuzzColumns = []Column{
 	{Name: "i", DeclaredType: "INTEGER", Affinity: "INTEGER", Declared: true},
@@ -9,6 +12,9 @@ var fuzzColumns = []Column{
 	{Name: "d", DeclaredType: "DECIMAL(10,2)", Affinity: "NUMERIC", Declared: true},
 	{Name: "t", DeclaredType: "TEXT", Affinity: "TEXT", Declared: true},
 	{Name: "u", DeclaredType: "", Affinity: "BLOB", Declared: false},
+	{Name: "s", DeclaredType: "STRING", Affinity: "NUMERIC", Declared: true},
+	{Name: "c", DeclaredType: "TEXT", Affinity: "TEXT", Declared: true, Collation: "NOCASE"},
+	{Name: "e", DeclaredType: "TEXT", Affinity: "TEXT", Declared: true, Collation: "RTRIM"},
 }
 
 func TestCanonicalOfNegativeZero(t *testing.T) {
@@ -26,7 +32,7 @@ func TestCanonicalOfNegativeZero(t *testing.T) {
 }
 
 func FuzzCanonicalIsStable(f *testing.F) {
-	for _, seed := range []string{"0", "-0", "-0.0", "+5", "5.0", "007", "1e21", "1E-7", ".5", "4.9e-324", "1.7976931348623157e308", "9007199254740993", "-9223372036854775808", "abc", "", "null", "12000000", "593374960.0", "1e19", "10000000000000000000", "1e-7", "0.0000001", "9.999e20"} {
+	for _, seed := range []string{"0", "-0", "-0.0", "+5", "5.0", "007", "1e21", "1E-7", ".5", "4.9e-324", "1.7976931348623157e308", "9007199254740993", "-9223372036854775808", "abc", "", "null", "12000000", "593374960.0", "1e19", "10000000000000000000", "1e-7", "0.0000001", "9.999e20", " 7\n", "12E456", "s1 ", "é\xff"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
@@ -41,6 +47,13 @@ func FuzzCanonicalIsStable(f *testing.F) {
 			}
 			if twice != once {
 				t.Fatalf("%s %q: canonical %q, then %q", column.DeclaredType, raw, once.Raw, twice.Raw)
+			}
+			folded := Fold(column, once)
+			if again := Fold(column, folded); again != folded {
+				t.Fatalf("%s %q: folded %q, then %q", column.Collation, raw, folded.Raw, again.Raw)
+			}
+			if utf8.ValidString(folded.Raw) != utf8.ValidString(raw) {
+				t.Fatalf("%s %q: folded %q hides invalid UTF-8", column.Collation, raw, folded.Raw)
 			}
 		}
 	})
