@@ -129,6 +129,37 @@ type Baseline struct {
 	Inode   int64
 }
 
+// Fastq is one FASTQ of a sample, as Colligo keeps it. Root is empty until
+// Colligo has read the file. The two mates of a pair have the same PairID,
+// which is empty for a FASTQ that stands alone.
+type Fastq struct {
+	Root   string
+	Path   string
+	Status string
+	PairID string
+}
+
+// InvalidFile is a file root that no longer holds, and why. Path is empty
+// when Colligo has no file with that root, and so is Accession, the sample
+// the file belongs to.
+type InvalidFile struct {
+	Root      string
+	Reason    string
+	Path      string
+	Accession string
+}
+
+// The reasons for a result to be stale, as CONTRACT.md §6 lists them. The
+// first three are the status Colligo gave the file.
+const (
+	ReasonFileStale        = "file_stale"
+	ReasonFileInvalid      = "file_invalid"
+	ReasonFileSuperseded   = "file_superseded"
+	ReasonIdentityMismatch = "identity_mismatch"
+	ReasonSampleWithdrawn  = "sample_withdrawn"
+	ReasonResultChanged    = "result_changed"
+)
+
 // Reads is what Colligo knows of the reads of a FASTQ. Counted is false when
 // it has no records fact for it, and then Reads and Bases say nothing.
 type Reads struct {
@@ -266,16 +297,30 @@ type Backend interface {
 	// is false when there is none, or no Colligo study at all.
 	FileAt(ctx context.Context, path string) (File, bool, error)
 
-	// FastqsOf returns the paths of the FASTQs Colligo holds for a sample, in
-	// order, each relative to the directory of the database. A file that
-	// another replaced is left out, and so is one Colligo never read.
-	FastqsOf(ctx context.Context, accession string) ([]string, error)
+	// FastqsOf returns the FASTQs Colligo holds or expects for a sample,
+	// ordered by path, each path relative to the directory of the database.
+	// A file that another replaced is left out.
+	FastqsOf(ctx context.Context, accession string) ([]Fastq, error)
 
 	// FastqReads returns the reads of every root that Colligo knows to be a
 	// FASTQ, by the format of a file or by a fact of its FASTQ extractor. A
 	// root it does not know as one is not in the map. When versions of the
 	// extractor disagree, the fact extracted last counts.
 	FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
+
+	// InvalidatedFiles returns every file root that CONTRACT.md §6 calls
+	// invalidated, once for each reason and each file that holds it. It is a
+	// colligo_required error when the database holds no Colligo study.
+	InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
+
+	// Edges returns the current edges of every record, as CurrentInputs does
+	// for one, in the order they were written. Field is empty for an edge of
+	// the whole record.
+	Edges(ctx context.Context) ([]InputEdge, error)
+
+	// LastHistoryID returns the id of the last history row of a record, 0
+	// when it has none. It must not feed a write; Tx.LastHistoryID does that.
+	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
 
 	// RecordSignals stores signals in input_signals in a transaction of its
 	// own: they are about a write that was refused, so they must not go away

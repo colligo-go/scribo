@@ -69,9 +69,7 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 		return "", translate(err)
 	}
 	if !present {
-		return "", exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
-			fmt.Sprintf("sample %q cannot be looked up: the database has no Colligo study (tables samples, files and facts)", ref),
-			"without one, name the record by its key")
+		return "", colligoRequired(fmt.Sprintf("sample %q cannot be looked up", ref), "without one, name the record by its key")
 	}
 	var accession string
 	err = b.read.QueryRowContext(ctx,
@@ -80,6 +78,11 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 		return "", b.unknownSample(ctx, ref)
 	}
 	return accession, translate(err)
+}
+
+func colligoRequired(what, context string) error {
+	return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
+		what+": the database has no Colligo study (tables samples, files and facts)", context)
 }
 
 func (b *Backend) unknownSample(ctx context.Context, ref string) error {
@@ -124,27 +127,76 @@ func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error
 	return file, true, nil
 }
 
-func (b *Backend) FastqsOf(ctx context.Context, accession string) ([]string, error) {
+func (b *Backend) FastqsOf(ctx context.Context, accession string) ([]db.Fastq, error) {
 	if err := b.guard(); err != nil {
 		return nil, err
 	}
-	rows, err := b.read.QueryContext(ctx, `SELECT DISTINCT files.path FROM files JOIN samples ON samples.id = files.sample_id
-		WHERE samples.accession = ? AND files.format = 'fastq' AND files.status <> 'superseded'
-			AND files.path IS NOT NULL AND files.blake3_root IS NOT NULL
+	rows, err := b.read.QueryContext(ctx, `SELECT DISTINCT ifnull(files.blake3_root, ''), files.path, files.status, ifnull(files.pair_id, '')
+		FROM files JOIN samples ON samples.id = files.sample_id
+		WHERE samples.accession = ? AND files.format = 'fastq' AND files.status <> 'superseded' AND files.path IS NOT NULL
 		ORDER BY files.path`, accession)
 	if err != nil {
 		return nil, translate(err)
 	}
 	defer rows.Close()
-	var paths []string
+	var fastqs []db.Fastq
 	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
+		var fastq db.Fastq
+		if err := rows.Scan(&fastq.Root, &fastq.Path, &fastq.Status, &fastq.PairID); err != nil {
 			return nil, translate(err)
 		}
-		paths = append(paths, path)
+		fastqs = append(fastqs, fastq)
 	}
-	return paths, translate(rows.Err())
+	return fastqs, translate(rows.Err())
+}
+
+const invalidatedByColligo = `SELECT 1 AS rank, blake3_root AS root, 'file_' || status AS reason, ifnull(path, '') AS path, samples.accession AS accession
+	FROM files JOIN samples ON samples.id = files.sample_id
+	WHERE blake3_root IS NOT NULL AND status IN ('stale', 'invalid', 'superseded')
+UNION
+SELECT 3, blake3_root, 'sample_withdrawn', ifnull(path, ''), samples.accession
+	FROM files JOIN samples ON samples.id = files.sample_id
+	WHERE blake3_root IS NOT NULL AND lower(samples.source_status) <> 'public'`
+
+const invalidatedBySignal = `
+UNION
+SELECT 2, input_root, 'identity_mismatch', ifnull(path, ''), ifnull(samples.accession, '')
+	FROM input_signals LEFT JOIN files ON files.blake3_root = input_root LEFT JOIN samples ON samples.id = files.sample_id
+	WHERE signal = 'identity_mismatch'`
+
+func (b *Backend) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil {
+		return nil, translate(err)
+	}
+	if !present {
+		return nil, colligoRequired("staleness cannot be told", "")
+	}
+	signals, err := tableExistsInAnyCase(ctx, b.read, "input_signals")
+	if err != nil {
+		return nil, err
+	}
+	invalidated := invalidatedByColligo
+	if signals {
+		invalidated += invalidatedBySignal
+	}
+	rows, err := b.read.QueryContext(ctx, "SELECT root, reason, path, accession FROM ("+invalidated+") ORDER BY rank, path, accession, root, reason")
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+	var files []db.InvalidFile
+	for rows.Next() {
+		var file db.InvalidFile
+		if err := rows.Scan(&file.Root, &file.Reason, &file.Path, &file.Accession); err != nil {
+			return nil, translate(err)
+		}
+		files = append(files, file)
+	}
+	return files, translate(rows.Err())
 }
 
 func (b *Backend) FastqReads(ctx context.Context, roots []string) (map[string]db.Reads, error) {

@@ -45,13 +45,52 @@ func (t *Tx) AppendInputs(ctx context.Context, edges []db.InputEdge, runID int64
 	return nil
 }
 
+func (b *Backend) Edges(ctx context.Context) ([]db.InputEdge, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	exists, err := tableExistsInAnyCase(ctx, b.read, "result_inputs")
+	if err != nil || !exists {
+		return nil, err
+	}
+	rows, err := b.read.QueryContext(ctx, `SELECT result_table, record_key, ifnull(field, ''), input_kind, input_root FROM (
+		SELECT *, first_value(run_id) OVER (PARTITION BY result_table, record_key, field ORDER BY id DESC) AS last_run
+		FROM result_inputs
+	) WHERE run_id = last_run ORDER BY id`)
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+
+	var edges []db.InputEdge
+	for rows.Next() {
+		var edge db.InputEdge
+		if err := rows.Scan(&edge.Table, &edge.RecordKey, &edge.Field, &edge.Input.Kind, &edge.Input.Root); err != nil {
+			return nil, translate(err)
+		}
+		edges = append(edges, edge)
+	}
+	return edges, translate(rows.Err())
+}
+
+func (b *Backend) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
+	if err := b.guard(); err != nil {
+		return 0, err
+	}
+	return lastHistoryID(ctx, b.read, table, recordKey)
+}
+
 func (t *Tx) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
-	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
+	return lastHistoryID(ctx, t.tx, table, recordKey)
+}
+
+func lastHistoryID(ctx context.Context, q querier, table, recordKey string) (int64, error) {
+	exists, err := tableExistsInAnyCase(ctx, q, historyTableName(table))
 	if err != nil || !exists {
 		return 0, translate(err)
 	}
 	var id int64
-	err = t.tx.QueryRowContext(ctx,
+	err = q.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT ifnull(max(id), 0) FROM %s WHERE record_key = ?", quoteIdent(historyTableName(table))), recordKey).Scan(&id)
 	return id, translate(err)
 }

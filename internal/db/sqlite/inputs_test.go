@@ -123,3 +123,46 @@ func TestRecordSignals(t *testing.T) {
 		t.Errorf("stored %+v of run %d at %s", got, run, at)
 	}
 }
+
+func TestEdgesAreTheCurrentOnesOfEveryRecord(t *testing.T) {
+	ctx := context.Background()
+	backend := openBackend(t, newDatabaseFile(t), localFS, db.OpenOptions{})
+	if edges, err := backend.Edges(ctx); edges != nil || err != nil {
+		t.Errorf("Edges without result_inputs = %v, %v", edges, err)
+	}
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const s1, s2 = `[["sample","S1"]]`, `[["sample","S2"]]`
+	whole := fileEdge(s2, "", "whole")
+	other := fileEdge(s1, "reads", "z")
+	other.Table = "other_qc"
+	kept := []db.InputEdge{fileEdge(s1, "rate", "a"), fileEdge(s2, "reads", "a"), other}
+	again := []db.InputEdge{fileEdge(s1, "reads", "b"), fileEdge(s1, "reads", "c")}
+	tx, err := backend.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for run, edges := range [][]db.InputEdge{append([]db.InputEdge{fileEdge(s1, "reads", "a")}, kept...), again} {
+		if err := tx.AppendInputs(ctx, edges, int64(run+1), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.db.Exec(`INSERT INTO result_inputs (run_id, result_table, record_key, input_root, input_kind, recorded_at) VALUES (2, 'rnaseq_qc', ?, 'whole', 'file', '')`, s2); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := backend.Edges(ctx)
+
+	if want := append(append(kept, again...), whole); err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("Edges = %v, %v\nwant %v", got, err, want)
+	}
+}

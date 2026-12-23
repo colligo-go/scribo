@@ -28,10 +28,10 @@ func newExportCommand(options *globalOptions) *cobra.Command {
 	var overwrite bool
 
 	command := &cobra.Command{
-		Use:   "export --db DB --table T [--where COND]... [--is-null F]... [--not-null F]... [--out PATH] [--overwrite] [--format tsv|json|csv]",
+		Use:   "export --db DB --table T [--where COND]... [--is-null F]... [--not-null F]... [--out PATH] [--overwrite] [--format tsv|json|csv] [--with-staleness]",
 		Short: "Write every column of the matching records to a file or stdout",
 		Long: `Write every column of the records that match the filters, in the formats
-and with the filters of query, to --out or to stdout.
+and with the filters and the --with-staleness of query, to --out or to stdout.
 
 An existing --out is refused with file_exists unless --overwrite is given.
 The file is written to a temporary file in the same directory and renamed

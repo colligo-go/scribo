@@ -43,6 +43,13 @@ table = "fastp_qc"
 check = "before_filtering_total_reads <= input.reads"
 ```
 
+When Colligo finds that a file was replaced, damaged or withdrawn, `stale` lists every result that depended on it, however far, with the reason and the path; `query --with-staleness` shows it beside each record. `--samplesheet` writes the input to run only those samples again:
+
+```sh
+scribo stale --db study.db
+scribo stale --db study.db --samplesheet again.csv --template nfcore-rnaseq
+```
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

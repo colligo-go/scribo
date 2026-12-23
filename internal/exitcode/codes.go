@@ -63,4 +63,5 @@ var Codes = []CodeInfo{
 	{CodeToolVersionUnknown, WarningStatus, "the file does not record the tool version"},
 	{CodeMetricsSkipped, WarningStatus, "metrics that are objects or lists were left out"},
 	{CodeInputUnverified, WarningStatus, "an input is not under Colligo's custody; its root was computed from the bytes"},
+	{CodeSheetIncomplete, WarningStatus, "a sample to run again, or a file of one, could not go into the samplesheet"},
 }

@@ -74,17 +74,18 @@ func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []
 }
 
 func fastqsOf(ctx context.Context, backend db.Backend, batch Batch, accession string) ([]Input, error) {
-	paths, err := backend.FastqsOf(ctx, accession)
+	fastqs, err := backend.FastqsOf(ctx, accession)
 	if err != nil {
 		return nil, err
 	}
-	if len(paths) == 0 {
+	fastqs = slices.DeleteFunc(fastqs, func(fastq db.Fastq) bool { return fastq.Root == "" })
+	if len(fastqs) == 0 {
 		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound,
 			"Colligo holds no FASTQ of this sample", "fetch it with Colligo, or import the report with its own sample names")
 	}
-	inputs := make([]Input, len(paths))
-	for i, path := range paths {
-		inputs[i].Path = filepath.Join(filepath.Dir(batch.DB), filepath.FromSlash(path))
+	inputs := make([]Input, len(fastqs))
+	for i, fastq := range fastqs {
+		inputs[i].Path = filepath.Join(filepath.Dir(batch.DB), filepath.FromSlash(fastq.Path))
 		info, err := os.Stat(inputs[i].Path)
 		if err == nil && info.ModTime().After(batch.MadeAt) {
 			return nil, exitcode.New(exitcode.Data, exitcode.CodeStaleResults,

@@ -310,3 +310,40 @@ func TestResultRootIsTheArrayOfTheContract(t *testing.T) {
 		}
 	}
 }
+
+func TestParseResultRootRefusesWhatResultRootDoesNotWrite(t *testing.T) {
+	for _, root := range []string{``, `a`, `{}`, `["t"]`, `["t",[["k","v"]]]`, `["t",[["k","v"]],1,2]`, `["",[["k","v"]],1]`, `[1,[["k","v"]],1]`, `["t",[],1]`, `["t","k",1]`, `["t",[["k","v"]],"1"]`} {
+		_, _, _, err := ParseResultRoot(root)
+		var domain *exitcode.Error
+		if !errors.As(err, &domain) || domain.Code != "contract_mismatch" {
+			t.Errorf("ParseResultRoot(%s) = %v, want contract_mismatch", root, err)
+		}
+	}
+}
+
+func FuzzParseResultRoot(f *testing.F) {
+	f.Add(`["rnaseq_qc",[["sample","S1"]],42]`)
+	f.Add(`["t",[["a","<\u2028>"],["b",null]],0]`)
+	f.Fuzz(func(t *testing.T, root string) {
+		table, recordKey, lastID, err := ParseResultRoot(root)
+		if err != nil {
+			var domain *exitcode.Error
+			if !errors.As(err, &domain) {
+				t.Fatalf("ParseResultRoot(%q): %v is not an exitcode.Error", root, err)
+			}
+			return
+		}
+		written, err := ResultRoot(table, recordKey, lastID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		againTable, againKey, againID, err := ParseResultRoot(written)
+		if err != nil || againTable != table || againID != lastID {
+			t.Fatalf("%q came back as %q %q %d, %v", root, againTable, againKey, againID, err)
+		}
+		rewritten, err := ResultRoot(againTable, againKey, againID)
+		if err != nil || rewritten != written {
+			t.Fatalf("%q written again is %q, %v", written, rewritten, err)
+		}
+	})
+}
