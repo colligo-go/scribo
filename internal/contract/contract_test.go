@@ -3,6 +3,7 @@ package contract
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,9 +18,18 @@ func document(t *testing.T) string {
 	return string(doc)
 }
 
-func TestToolRunsDDLMatchesContractDocument(t *testing.T) {
-	if !strings.Contains(document(t), ToolRunsDDL) {
-		t.Error("ToolRunsDDL does not appear verbatim in docs/CONTRACT.md")
+func TestTablesMatchContractDocument(t *testing.T) {
+	doc := document(t)
+	for _, table := range Tables {
+		if !strings.HasPrefix(table.DDL, "CREATE TABLE IF NOT EXISTS "+table.Name+" (") {
+			t.Errorf("the DDL of %s creates another table", table.Name)
+		}
+		if !strings.Contains(doc, "\n```sql\n"+table.DDL+"\n```\n") {
+			t.Errorf("the DDL of %s is not, word for word, a block of docs/CONTRACT.md", table.Name)
+		}
+	}
+	if blocks := strings.Count(doc, "\n```sql\n"); blocks != len(Tables) {
+		t.Errorf("docs/CONTRACT.md defines %d tables, the code %d", blocks, len(Tables))
 	}
 }
 
@@ -38,5 +48,26 @@ func TestColligoTablesMatchContractDocument(t *testing.T) {
 	}
 	if want := strings.Fields(names); !slices.Equal(ColligoTables, want) {
 		t.Errorf("ColligoTables = %v\nthe document lists %v", ColligoTables, want)
+	}
+}
+
+func TestColligoColumnsMatchContractDocument(t *testing.T) {
+	for table, opening := range map[string]string{
+		"samples": "Scribo reads: `",
+		"files":   "Scribo reads, from `files`, `",
+	} {
+		_, list, found := strings.Cut(document(t), opening)
+		if !found {
+			t.Fatalf("docs/CONTRACT.md does not say what Scribo reads from %s", table)
+		}
+		list, _, _ = strings.Cut("`"+list, " and the facts")
+		list, _, _ = strings.Cut(list, ". ")
+		var names []string
+		for _, name := range regexp.MustCompile("`([a-z0-9_]+)`").FindAllStringSubmatch(list, -1) {
+			names = append(names, name[1])
+		}
+		if !slices.Equal(ColligoColumns[table], names) {
+			t.Errorf("ColligoColumns[%q] = %v\nthe document lists %v", table, ColligoColumns[table], names)
+		}
 	}
 }

@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,8 +25,11 @@ func requireCancelled(t *testing.T, name string, err error) {
 }
 
 func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
-	backend := newQCBackend(t, qcDDL)
+	backend := colligoBackend(t, qcDDL)
 	ctx := context.Background()
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +48,11 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"EnsureHistoryTable":   func() error { return backend.EnsureHistoryTable(gone, "rnaseq_qc") },
 		"UniqueKeys":           func() error { _, err := backend.UniqueKeys(gone, "rnaseq_qc"); return err },
 		"SelectRows":           func() error { _, err := backend.SelectRows(gone, "rnaseq_qc", where, nil, 0); return err },
+		"ResolveSample":        func() error { _, err := backend.ResolveSample(gone, "SRR0000001"); return err },
+		"FileAt":               func() error { _, _, err := backend.FileAt(gone, "a.bam"); return err },
+		"FastqsOf":             func() error { _, err := backend.FastqsOf(gone, "SRR0000001"); return err },
+		"FastqReads":           func() error { _, err := backend.FastqReads(gone, []string{"a"}); return err },
+		"RecordSignals":        func() error { return backend.RecordSignals(gone, runID, []db.Signal{{Signal: db.SignalSuspect}}) },
 		"BeginTx":              func() error { _, err := backend.BeginTx(gone); return err },
 		"HistoryOf": func() error {
 			_, err := backend.HistoryOf(gone, "rnaseq_qc", `[["replicate","1"],["sample","S1"]]`, "")
@@ -54,7 +64,17 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"BeginRun":     func() error { _, err := backend.BeginRun(gone, db.RunMeta{ToolVersion: "test"}); return err },
 		"EndRun":       func() error { return backend.EndRun(gone, runID, 0) },
 	}
-	for name, call := range calls {
+	methods := reflect.TypeFor[db.Backend]()
+	for i := range methods.NumMethod() {
+		name := methods.Method(i).Name
+		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings"}, name) {
+			continue
+		}
+		call, ok := calls[name]
+		if !ok {
+			t.Errorf("%s is not in the test: does a signal end it?", name)
+			continue
+		}
 		requireCancelled(t, name, call())
 	}
 }
@@ -62,6 +82,9 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 func TestEveryTxMethodReturnsTheCancellation(t *testing.T) {
 	backend := newQCBackend(t, qcDDL)
 	ctx := context.Background()
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +106,23 @@ func TestEveryTxMethodReturnsTheCancellation(t *testing.T) {
 		"AppendHistory": func() error {
 			return tx.AppendHistory(gone, "rnaseq_qc", recordKey, change, 1, time.Now(), db.SourceScribo)
 		},
+		"CurrentInputs": func() error { _, err := tx.CurrentInputs(gone, "rnaseq_qc", recordKey); return err },
+		"AppendInputs": func() error {
+			return tx.AppendInputs(gone, []db.InputEdge{{Table: "rnaseq_qc", RecordKey: recordKey, Field: "note", Input: db.Input{Kind: db.InputFile, Root: "a"}}}, 1, time.Now())
+		},
+		"LastHistoryID": func() error { _, err := tx.LastHistoryID(gone, "rnaseq_qc", recordKey); return err },
 	}
-	for name, call := range calls {
+	methods := reflect.TypeFor[db.Tx]()
+	for i := range methods.NumMethod() {
+		name := methods.Method(i).Name
+		if name == "Commit" || name == "Rollback" {
+			continue
+		}
+		call, ok := calls[name]
+		if !ok {
+			t.Errorf("%s is not in the test: does a signal end it?", name)
+			continue
+		}
 		requireCancelled(t, name, call())
 	}
 	if err := tx.Rollback(); err != nil {

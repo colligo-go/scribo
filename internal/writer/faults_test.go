@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
@@ -71,7 +72,8 @@ func dump(t *testing.T, path, statement string) string {
 func state(t *testing.T, path string) string {
 	return dump(t, path, "SELECT * FROM rnaseq_qc ORDER BY sample, replicate") +
 		dump(t, path, `SELECT record_key, field, old_value, old_is_null, new_value, new_is_null, source
-			FROM rnaseq_qc_history ORDER BY record_key, field, changed_at, id`)
+			FROM rnaseq_qc_history ORDER BY record_key, field, changed_at, id`) +
+		dump(t, path, "SELECT result_table, record_key, field, input_kind, input_root FROM result_inputs ORDER BY id")
 }
 
 func baseDatabase(t *testing.T) string {
@@ -178,6 +180,103 @@ func TestEveryBackendFailureOfABatchWritesNothing(t *testing.T) {
 			{Key: db.Key{"sample": {Raw: "S3"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Name: "S3"},
 		}}, warn)
 	})
+}
+
+func TestEveryBackendFailureOfAWriteWithInputsWritesNothing(t *testing.T) {
+	bam := filepath.Join(t.TempDir(), "a.bam")
+	if err := os.WriteFile(bam, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	used := &Result{Table: "rnaseq_qc", Key: db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}}}
+	sweep(t, func(backend db.Backend, path string, warn func(exitcode.Warning)) error {
+		return UpsertMany(context.Background(), backend, Batch{DB: path, Table: "rnaseq_qc", Records: []Record{
+			{Key: db.Key{"sample": {Raw: "S2"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Inputs: []Input{{Path: bam}, {Result: used}}, Name: "S2"},
+			{Key: db.Key{"sample": {Raw: "S3"}, "replicate": {Raw: "1"}}, Values: db.Values{"note": {Raw: "b"}}, Inputs: []Input{{Path: bam}}, Name: "S3"},
+		}}, warn)
+	})
+}
+
+func TestEveryBackendFailureOfARefusedWriteWritesNoResult(t *testing.T) {
+	directory := t.TempDir()
+	bam, checks := filepath.Join(directory, "a.bam"), filepath.Join(directory, "rules.toml")
+	for path, content := range map[string]string{bam: "abc", checks: "[[rule]]\ntable = 'rnaseq_qc'\ncheck = 'reads in [0, 10]'"} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := baseDatabase(t)
+	execute(t, base, "ALTER TABLE rnaseq_qc ADD COLUMN reads INTEGER")
+	before := state(t, base)
+	signalled := 0
+	for failAt := 1; ; failAt++ {
+		path := copyOf(t, base)
+		backend := &dbtest.Failing{Backend: sqlite.New(), FailAt: failAt}
+		var warnings []string
+
+		err := Upsert(context.Background(), backend, Request{
+			DB: path, Table: "rnaseq_qc", Rules: Rules{Path: checks},
+			Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
+			Values: db.Values{"reads": {Raw: "11"}},
+			Inputs: []Input{{Path: bam}},
+		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message) })
+
+		if err == nil {
+			t.Fatalf("call %d (%s): an impossible value was accepted", failAt, backend.Failed)
+		}
+		if got := state(t, path); got != before {
+			t.Errorf("call %d (%s) failed and the state changed:\nbefore %s\nafter  %s", failAt, backend.Failed, before, got)
+		}
+		signals := dump(t, path, "SELECT count(*) FROM input_signals")
+		var domain *exitcode.Error
+		refused := errors.As(err, &domain) && domain.Code == exitcode.CodeInvariantViolated
+		warned := strings.Contains(strings.Join(warnings, "|"), "could not be marked suspect")
+		if refused {
+			signalled++
+		}
+		if refused != (signals == "1\n" || warned) || warned != (backend.Failed == "RecordSignals") {
+			t.Errorf("call %d (%s): error %v, %s signals, warnings %q", failAt, backend.Failed, err, strings.TrimSpace(signals), warnings)
+		}
+		if !backend.Reached() {
+			if signalled < 2 {
+				t.Errorf("the value was refused in %d runs of the sweep", signalled)
+			}
+			return
+		}
+	}
+}
+
+func TestEveryBackendFailureOfAnImportFromAStudyWritesNothing(t *testing.T) {
+	checks := filepath.Join(t.TempDir(), "rules.toml")
+	if err := os.WriteFile(checks, []byte("[[rule]]\ntable = 'rnaseq_qc'\ncheck = 'reads <= input.reads'"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for failAt := 1; ; failAt++ {
+		path := dbtest.ColligoStudy(t, "study.sql")
+		execute(t, path, "CREATE TABLE rnaseq_qc (sample TEXT UNIQUE, reads INTEGER)")
+		backend := &dbtest.Failing{Backend: sqlite.New(), FailAt: failAt}
+
+		err := UpsertMany(context.Background(), backend, Batch{
+			DB: path, Table: "rnaseq_qc", SampleField: "sample", MadeAt: time.Now(), Rules: Rules{Path: checks, Require: true},
+			Records: []Record{
+				{Key: db.Key{"sample": {Raw: "SRR0000001"}}, Values: db.Values{"reads": {Raw: "80"}}, Name: "SRR0000001"},
+				{Key: db.Key{"sample": {Raw: "SRR0000002"}}, Values: db.Values{"reads": {Raw: "30"}}, Name: "SRR0000002"},
+			},
+		}, ignore)
+
+		records := dump(t, path, "SELECT count(*) FROM rnaseq_qc")
+		if !backend.Reached() {
+			if err != nil || records != "2\n" {
+				t.Fatalf("no failure injected: %v, %s records", err, records)
+			}
+			return
+		}
+		if backend.Failed == "EndRun" || backend.Failed == "Rollback" {
+			continue
+		}
+		if !errors.Is(err, dbtest.ErrInjected) || records != "0\n" {
+			t.Errorf("call %d (%s): error %v, %s records, want the injected failure and none", failAt, backend.Failed, err, strings.TrimSpace(records))
+		}
+	}
 }
 
 func TestEveryBackendFailureOfADryRunIsReturned(t *testing.T) {

@@ -98,9 +98,11 @@ type Backend interface {
     EndRun(ctx context.Context, runID int64, exitCode int) error
 
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
-    ResolveSample(ctx context.Context, ref string) (Sample, error)
-    FileRoot(ctx context.Context, path string) (string, bool, error)
-    InputFacts(ctx context.Context, roots []string) (InputFacts, error)
+    ResolveSample(ctx context.Context, ref string) (string, error)
+    FileAt(ctx context.Context, path string) (File, bool, error)
+    FastqsOf(ctx context.Context, accession string) ([]string, error)
+    FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
+    RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedNodes(ctx context.Context) ([]Node, error)
     Edges(ctx context.Context) ([]Edge, error)
     HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
@@ -117,8 +119,9 @@ type Tx interface {
     ProjectedRow(ctx context.Context, table string, recordKey string) (Row, error)
     Upsert(ctx context.Context, table string, key Key, values Values, mode WriteMode) ([]FieldChange, error)
     AppendHistory(ctx context.Context, table string, recordKey string, changes []FieldChange, runID int64, at time.Time, source HistorySource) error
-    AppendInputs(ctx context.Context, edges []InputEdge) error
-    AppendSignals(ctx context.Context, signals []Signal) error
+    CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
+    AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+    LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
     Commit() error
     Rollback() error
 }
@@ -216,36 +219,51 @@ type RunMeta struct {
     ConfigHash  string
 }
 
-type Sample struct {
-    ID           string
-    Accession    string
-    ExperimentID string
-    Role         string
-    Replicate    string
+type InputKind string
+
+const (
+    InputFile   InputKind = "file"
+    InputResult InputKind = "result"
+)
+
+type Input struct {
+    Kind InputKind
+    Root string
 }
 
 type InputEdge struct {
-    RunID       int64
-    ResultTable string
-    RecordKey   string
-    Field       string
-    InputRoot   string
-    InputKind   string
+    Table     string
+    RecordKey string
+    Field     string
+    Input     Input
 }
 
-type InputFacts struct {
-    Reads int64
-    Bases int64
-    Known []string
-    Missing []string
+type File struct {
+    Root     string
+    Path     string
+    Status   string
+    Verified *Baseline
 }
+
+type Baseline struct {
+    Size    int64
+    ModTime string
+    Inode   int64
+}
+
+type Reads struct {
+    Counted bool
+    Reads   int64
+    Bases   int64
+}
+
+const SignalSuspect = "suspect"
 
 type Signal struct {
-    RunID     int64
-    InputRoot string
-    Kind      string
-    Source    string
-    Detail    string
+    Root   string
+    Signal string
+    Source string
+    Detail string
 }
 
 type Node struct {
@@ -288,7 +306,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 - The database must already exist: `Open` checks the file first (`file_not_found`, exit 4; `permission_denied`, exit 5) and the DSN carries `mode=rw`, so the driver never creates a missing file on its own. A symbolic link is followed first, and everything below is about the file it points to.
 - The DSN is a `file:` URI built with `net/url`, never by string concatenation, so a path with a space, `#`, `?` or `%` still names the right file. The PRAGMAs go in as the driver's short keys (`_busy_timeout`, `_foreign_keys`, `_journal_mode`, `_synchronous`) next to `_txlock=immediate`; the driver validates all of them before applying any, so a wrong DSN never leaves the database half converted.
 - Read-back is a connection hook registered once for the driver: on every new connection it parses the DSN it was given, runs `PRAGMA <name>` for each of the four keys present and compares. A difference is `pragma_ineffective` (exit 5), for example `PRAGMA journal_mode is memory, expected wal`. A DSN without those keys is not checked.
-- The contract tables are checked against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/contract` is the single source of truth, and a test checks that it appears verbatim in `CONTRACT.md`. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared. Only `tool_runs` is checked in Slice 1; `result_inputs` and `input_signals` arrive with Slice 3.
+- The contract tables Scribo writes (`tool_runs`, `result_inputs`, `input_signals`) are checked, each one that exists, against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/contract` is the single source of truth, and a test checks that it and the SQL blocks of `CONTRACT.md` are the same. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared.
 - `BeginRun` and `EndRun` each run in their own transaction, so the `tool_runs` row is committed before the write it describes and survives its rollback. `EndRun` only closes an open row whose `tool` is `scribo`; anything else is an `internal` error.
 - Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. Only a filesystem that `CONTRACT.md` §2 lists as local opens in `WAL`; any other, known to be a network or not known at all, opens in `DELETE` and produces a `network_filesystem` warning that names it. Linux and macOS are the only targets.
 - `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
@@ -296,7 +314,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 Then:
 
 1. Read `study_meta` if it exists. A `restricted` classification turns on the regime of §11.
-2. `ColligoPresent`: `samples`, `files` and `facts` exist with the contract's schema. Result cached per process; features that depend on Colligo consult this value and report unavailability instead of failing silently.
+2. A Colligo study is present when `samples`, `files` and `facts` all exist: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first feature that depends on Colligo, which reports unavailability instead of failing silently.
 
 ---
 
@@ -378,16 +396,16 @@ Validation outside the transaction. State and write inside.
     and that the key is a unique key (§4)             otherwise → exit 2, key_mismatch or no_unique_key
 5.  coerce values according to affinity              failure → exit 3, invalid_value
 6.  resolve --sample, if any                         failure → exit 3, unknown_sample
-7.  resolve --input into roots                       failure → exit 4, input_not_found
-8.  load scribo.rules.toml, if any                   failure → exit 4, invalid_rules
+7.  load scribo.rules.toml, if any                   failure → exit 4, invalid_rules
+8.  resolve --input into roots                       failure → exit 4, input_not_found
 9.  EnsureContractTables, EnsureHistoryTable         once per process, cached
 10. BeginRun                                         returns run_id
 11. BeginTx                                          BEGIN IMMEDIATE
 12. SelectRow and ProjectedRow                       current and projected state, inside the transaction
 13. reconcile divergence                             FieldChange with source=reconciled
-14. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
-15. Upsert                                           FieldChange of the fields that changed
-16. AppendHistory, AppendInputs                      same run_id
+14. Upsert                                           FieldChange of the fields that changed
+15. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
+16. AppendHistory, CurrentInputs, AppendInputs       same run_id
 17. Commit
 18. EndRun                                           ended_at and exit_code
 ```
@@ -400,7 +418,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 `--batch` iterates the lines inside the same transaction. An error on any line → total ROLLBACK, message naming the line. `ingest multiqc` (§10) already writes this way, through `writer.UpsertMany`: steps 1–8 for every record, then one run and one transaction for all of them; a single `upsert` is `UpsertMany` with one record.
 
-`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. With rules (§8, Slice 3) it will also report the rules evaluated.
+`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. The inputs are checked and their roots computed as in a write, and the output does not show them. The rules (§8) are evaluated as in a write, with the same errors and warnings, and no signal is stored.
 
 **Interruption.** `SIGINT` and `SIGTERM` (Ctrl-C, or the scheduler ending a job at its time limit) cancel the command's context. An open transaction rolls back, a run already begun is closed with `EndRun`, and the command exits 5 with `interrupted` (context: `the transaction was rolled back; nothing was written`). `EndRun` always runs on a context detached from the command's (`context.WithoutCancel`), since a cancelled context could not write the exit code. Without a signal it waits for the lock as long as every other step, `--busy-timeout`; a signal, before it or during it, leaves it 5 seconds. The wait for a lock held by another process (`--busy-timeout`) is cut short by the signal as well. A second signal ends the process at once; the database is still safe, since SQLite rolls back an unfinished transaction on the next open, and the run stays with `ended_at` NULL, which is how an interrupted run is recognised.
 
@@ -464,7 +482,9 @@ An `INTEGER` column never gets a suggestion it would refuse itself: a `%` or gro
 
 ## 8. Rules: input × result invariants
 
-File `scribo.rules.toml`, looked up next to the database or passed by `--rules`. Canonical hash stored in `tool_runs.config_hash`.
+File `scribo.rules.toml`, looked up next to the database as it is named (the directory of the link, when it is one) or passed by `--rules`. No file is no rule; a file given to `--rules` must exist (`file_not_found`, exit 4). `upsert` and `ingest` obey it alike.
+
+`tool_runs.config_hash` holds the BLAKE3 hash of what the rules say, and is NULL without a file: the JSON array, without spaces, of the `[table, check]` pairs, with each check in its canonical spelling, sorted and without repetition. A comment or another order of the same rules is the same hash.
 
 ```toml
 [[rule]]
@@ -480,13 +500,19 @@ table = "rnaseq_qc"
 check = "Alignment_Rate in [0, 100]"
 ```
 
-Vocabulary per `CONTRACT.md` §5. Evaluation over the record's state **after** the intended write, inside the transaction.
+The file is the part of TOML that this needs, read by Scribo itself: comments, `[[rule]]`, and `table` and `check` as strings on one line, in double quotes (with `\"` and `\\` as the only escapes) or in single quotes (nothing is an escape). Anything else is `invalid_rules` (exit 4) with the line: a rule that is ignored in silence is worse than no rule.
 
-- Rule satisfied → nothing.
-- Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved.
-- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5) → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
+Vocabulary per `CONTRACT.md` §5. A field name goes as it is, dots included (`STAR.uniquely_mapped`), unless it has a space, a comma, a bracket, `<`, `>`, `=` or a quote, reads as a number or starts with `input.`: then it goes in double quotes, with a quote inside doubled. Every column of a rule must exist and be numeric (§7), or the rule is `invalid_rules`; only the rules of the table being written are checked this far. A rule for a table that does not exist checks nothing, and when the name is close to one that does it is a `rule_unavailable` warning that suggests it.
 
-Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded.
+Evaluation over the record's state **after** the intended write, inside the transaction, of the rules that name a field of the write. Numbers are compared exactly, integers beyond 2^53 included.
+
+- Rule satisfied, or its first field NULL → nothing.
+- Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved. An import names every value that breaks a rule, not only the first.
+- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5), or a rule whose other field is NULL or holds text → not evaluated; `rule_unavailable` warning on stderr with the records, once per rule and reason, never treated as passed. `--require-rules` turns the warning into an error (exit 3), and refuses a write when there is no rules file (`file_not_found`, exit 4) or no rule for its table.
+
+An input is a FASTQ when Colligo has a file with its root and the format `fastq`, or a `records` fact of its FASTQ extractor, or when its name ends in `.fastq` or `.fq`, compressed or not: a FASTQ that Colligo does not know must stop the sum, not be left out of it.
+
+Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded. The signal goes to the FASTQs for an `input.*` rule and to every file of the write for the others; a write without files has nothing to mark. `detail` holds `field`, `limit`, `record_key`, `table` and `value`. A signal that cannot be stored is a warning beside the error.
 
 ---
 
@@ -496,12 +522,14 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 `--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`, one for each field the write names (`CONTRACT.md` §3):
 
-1. `FileRoot(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there.
-2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the root with the fact extractor in a single read, and warns that the input is not under custody.
+1. `FileAt(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there and reads no byte of the file. The row is looked up by the path relative to the directory of the database, as both are named and then with the symbolic links of both followed, and it counts only when the file there and the one given are the same file.
+2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the BLAKE3 root in a single read, before the transaction, and warns with `input_unverified` and the reason. The warning comes once per file. A file whose `stat` changes while it is read is an `io_error` (exit 5): its root would stand for bytes that never existed together.
 
-`--input-result TABLE:KEY` creates an `input_kind='result'` edge, for chains between results. Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks.
+An input that does not exist, a directory or anything else that is not a regular file is `input_not_found` (exit 4); one that cannot be read is `permission_denied` (exit 5).
 
-`--input-field FIELD` restricts the following edges to one field; without it, they go to every field of the write.
+`--input-result` creates an `input_kind='result'` edge, for chains between results. The record is `TABLE:FIELD=VALUE` when its key has one field, never split on commas, and `TABLE:[["FIELD","VALUE"],…]`, the form of a `record_key` (§4), when it has more. Its key is checked like the key of a write (§4), and a record that is not in the table is `key_not_found` (exit 3). Its root holds the `id` of the last history row of that record, read inside the transaction, so a change made to it later is seen without comparing clocks. A change made to it outside Scribo is reconciled first (§6), in the same transaction and with the same warning, so that the `id` stands for the values that were there. A record cannot be an input of itself: any later write to it would make it stale.
+
+`--input-field FIELD` restricts the inputs after it to one field, which the command must write; without it, they go to every field of the write. An `--input-field` with no input after it is a usage error.
 
 The last edges of a field replace the ones before: a result made again from the new FASTQ no longer depends on the old one. They are written for a field whose value did not change too, and not at all when the field already has those same edges, so repeating a write adds nothing. A write without `--input` declares nothing and leaves the edges as they are.
 
@@ -544,27 +572,31 @@ A missing column or table gets a suggestion, compared without regard to case: `d
 ### upsert
 
 ```
-scribo upsert --db DB --table T [--key K=V]... [--sample S] [FIELD=VALUE]... [--null FIELD]... [--input PATH]... [--input-result T:K]... [--input-field F]
+scribo upsert --db DB --table T {--key K=V | --sample S}... [FIELD=VALUE]... [--null FIELD]... [--input PATH]... [--input-result T:K]... [--input-field F]
 scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-as-null]
 ```
-
-Flags of Slice 1:
 
 ```
 --db           path of the database file, which must already exist   required
 --table        name of the data table, which must already exist      required
---key          FIELD=VALUE naming the record; repeat for a composite key   required
+--key          FIELD=VALUE naming the record; repeat for a composite key   required, or --sample
+--sample       accession or id of a sample of the Colligo study; gives the key field sample
 --null         FIELD to set to a real NULL; repeatable
+--input        file the values were made from (§9); repeatable
+--input-result TABLE:FIELD=VALUE, a record the values were made from (§9); repeatable
+--input-field  FIELD the inputs after this flag belong to, instead of every field; repeatable
+--rules        file of rules (§8); default scribo.rules.toml next to the database, when it exists
+--require-rules  fail when there is no rule for the table or a rule cannot be checked (§8)
 --insert-only  key_already_exists if the record exists
 --update-only  key_not_found if the record does not exist
 --busy-timeout milliseconds to wait for a lock; default 5000, must be positive
 ```
 
-`FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db`, `--table` or `--key`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
+`FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db` or `--table`; neither `--key` nor `--sample`; an empty `--sample`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key, `--key sample=S` with `--sample` included; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
 
-`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3). `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
+`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3), so naming a sample either way is one record. The match is exact: accessions differ by one digit, so there is no suggestion, only the number of samples and one accession as an example. A sample that is not there is `unknown_sample` (exit 3), and a database without a Colligo study is `colligo_required` (exit 2); neither writes anything.
 
 In `--batch`, the special columns `_sample` and `_input` (a `;`-separated list) play the role of the flags per line.
 
@@ -658,7 +690,9 @@ scribo ingest somalier --db DB somalier.pairs.tsv [--relatedness-min 0.8] [--rel
 scribo ingest ngscheckmate --db DB output_all.txt
 ```
 
-`ingest multiqc FILE` writes the report read as in *Reading a MultiQC report* to an existing table: the General Statistics by default, the per-sample fields of one module with `--module NAME`. One record per sample, keyed `{sample: <MultiQC sample name>}`, verbatim (`--map-sample as-is`, the default and, in Slice 2, the only mode): no suffix such as `_R1` or `_trimmed` is stripped by guessing, since a wrong guess merges two samples. `--map-sample colligo` (Slice 3) resolves MultiQC sample names against `samples`; a name with no match → `unknown_sample`, nothing stored.
+`ingest multiqc FILE` writes the report read as in *Reading a MultiQC report* to an existing table: the General Statistics by default, the per-sample fields of one module with `--module NAME`. One record per sample, keyed `{sample: <MultiQC sample name>}`, verbatim (`--map-sample as-is`, the default): no suffix such as `_R1` or `_trimmed` is stripped by guessing, since a wrong guess merges two samples.
+
+`--map-sample colligo` resolves each MultiQC sample name as `--sample` does, and refuses the report with `unknown_sample` when one is not in the study: nothing is stored. Rows that name one FASTQ (`SRR0000001_1`), as FastQC gives them, are such names, so the module to import is one that names whole samples. Each sample then gets its FASTQs as inputs, as `--input` would (§9), and the `input.*` rules (§8) apply: they are the files of Colligo with format `fastq` for that accession, in any experiment, that Colligo has read and that no other file replaced. A sample without one is `input_not_found` (exit 4). A FASTQ modified after the report is `stale_results` (exit 3): Colligo writes a file when it fetches it, so a report older than the FASTQ was made from the one before, and linking it to the new one would call stale numbers current. The way out is to run the pipeline again, or `as-is`, which links nothing.
 
 - Every sample goes through `writer.UpsertMany`: steps 1–8 of §5 for every record before anything is begun (table, columns, the key rule of §4, so the table needs `UNIQUE ("sample")`, and the coercion of every value), then one `BeginRun`, one transaction in which each record, in sample order, is reconciled, upserted and given its history rows, one `Commit` and one `EndRun`. An error on any sample rolls back every sample and names it, and the metric when there is one: `sample HG003_father, metric "pct_duplication": …`. An error before the run writes nothing at all; an error inside it leaves the one failed run in `tool_runs`, as in §5.
 - Every column the report gives values for must be a column of the table. Missing ones → `column_not_found`, exit 2, listing all of them (`2 columns do not exist in fastp_qc: pct_duplication, pct_surviving`), with the context `regenerate the table with scribo schema or add the columns with ALTER TABLE`; nothing is written. Columns of the table that the report does not have, and samples of the table that it does not list, are left as they are; so is a metric that a sample lacks or gives as `null`.
@@ -737,7 +771,7 @@ ERROR [<typed_code>]: <main message>
 → <context, line of the error, suggestion>
 ```
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`.
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 

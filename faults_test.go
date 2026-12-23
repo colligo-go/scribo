@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -133,25 +134,48 @@ func TestReadOnlyDatabaseFileIsRefusedAndUnchanged(t *testing.T) {
 	}
 }
 
+func waitForWrite(path string) error {
+	handle, err := openRaw(path)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	handle.SetMaxOpenConns(1)
+	if _, err := handle.Exec("PRAGMA busy_timeout = 0"); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		var open int
+		if handle.QueryRow("SELECT count(*) FROM tool_runs WHERE ended_at IS NULL").Scan(&open) != nil || open == 0 {
+			continue
+		}
+		if _, err := handle.Exec("BEGIN IMMEDIATE"); err != nil {
+			return nil
+		}
+		if _, err := handle.Exec("ROLLBACK"); err != nil {
+			return err
+		}
+	}
+	return errors.New("no write was seen in a minute")
+}
+
 func TestKilledIngestLeavesAllOrNothing(t *testing.T) {
 	t.Parallel()
 	const samples, metrics = 400, 10
 	report := syntheticReport(t, samples, metrics, 1)
-	timed := syntheticDB(t, report)
 	path := syntheticDB(t, report)
-	start := time.Now()
-	requireIngested(t, runScribo(t, ingestTool(timed, report)...))
-	whole := time.Since(start)
 
 	command := exec.Command(binaryPath, ingestTool(path, report)...)
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(whole * 6 / 10)
-	if err := command.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
+	writing := waitForWrite(path)
+	time.Sleep(300 * time.Millisecond)
+	command.Process.Kill()
 	command.Wait()
+	if writing != nil {
+		t.Fatal(writing)
+	}
 
 	requireIntegrity(t, path)
 	rows := count(t, path, "big")
@@ -166,7 +190,7 @@ func TestKilledIngestLeavesAllOrNothing(t *testing.T) {
 			t.Errorf("tool_runs = %v, want one run with ended_at and exit_code NULL", run)
 		}
 	case rows == strconv.Itoa(samples) && history == strconv.Itoa(samples*metrics):
-		t.Fatalf("the ingest committed before the kill landed at %v of %v; tool_runs = %v", whole*6/10, whole, run)
+		t.Fatalf("the ingest committed before the kill landed; tool_runs = %v", run)
 	default:
 		t.Fatalf("after the kill: %s rows and %s history rows, want 0 and 0 or %d and %d", rows, history, samples, samples*metrics)
 	}

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -19,7 +20,10 @@ const ingestMultiQCExamples = `  # the General Statistics, into a table made by 
 
   # every per-sample field of fastp, with the fastp version
   scribo schema --from-multiqc multiqc_data.json --table fastp_qc --module fastp | sqlite3 study.db
-  scribo ingest multiqc --db study.db --table fastp_qc --module fastp multiqc_data.json`
+  scribo ingest multiqc --db study.db --table fastp_qc --module fastp multiqc_data.json
+
+  # the samples of a Colligo study, linked to their FASTQs
+  scribo ingest multiqc --db study.db --table fastp_qc --module fastp --map-sample colligo multiqc_data.json`
 
 const regenerateHint = "regenerate the table with scribo schema or add the columns with ALTER TABLE"
 
@@ -35,9 +39,11 @@ func newIngestCommand(options *globalOptions) *cobra.Command {
 
 func newIngestMultiQCCommand(options *globalOptions) *cobra.Command {
 	var module string
+	var chosenRules writer.Rules
+	mapSample := "as-is"
 
 	command := &cobra.Command{
-		Use:   "multiqc --db DB --table T FILE [--module NAME]",
+		Use:   "multiqc --db DB --table T FILE [--module NAME] [--map-sample colligo|as-is]",
 		Short: "Write the per-sample metrics of a MultiQC report, in one transaction",
 		Long: `Write the per-sample metrics of multiqc_data.json to an existing table, one
 record per sample keyed by the MultiQC sample name, verbatim. Every sample is
@@ -50,7 +56,16 @@ plus tool_version when the report records it. Read the table from
 scribo schema: every metric of the report must be a column of the table,
 and the table must have UNIQUE ("sample"). Columns of the table that the
 report does not have, and samples of the table that it does not list, are
-left as they are. Nothing is printed on success; warnings go to stderr.`,
+left as they are. Nothing is printed on success; warnings go to stderr.
+
+With --map-sample colligo each sample name must be the accession or the id of
+a sample of the Colligo study in the same database, and the FASTQs Colligo
+holds for it are kept as the inputs of its values, as upsert --input does. A
+name that is not in the study refuses the whole report, and so does a FASTQ
+newer than the report, which cannot have been made from it.
+
+The rules of scribo.rules.toml are checked on every sample; one value that
+breaks a rule refuses the whole report, and every such value is named.`,
 		Example: ingestMultiQCExamples,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -59,6 +74,12 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 			}
 			if command.Flags().Changed("module") && module == "" {
 				return usageFor("ingest multiqc", "--module needs a module name")
+			}
+			if err := requireRulesPath(command, "ingest multiqc", chosenRules); err != nil {
+				return err
+			}
+			if mapSample != "as-is" && mapSample != "colligo" {
+				return usageFor("ingest multiqc", "--map-sample must be colligo or as-is, not %q", mapSample)
 			}
 			report, err := readReport(args[0])
 			if err != nil {
@@ -75,10 +96,18 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 				DB:          options.db,
 				Table:       options.table,
 				Records:     ingestRecords(table, module != ""),
+				Rules:       chosenRules,
 				Mode:        db.ModeUpsert,
 				BusyTimeout: options.busyTimeout,
 				ArgvShape:   argvShape(command, args),
 				ColumnsHint: regenerateHint,
+			}
+			if mapSample == "colligo" {
+				info, err := os.Stat(args[0])
+				if err != nil {
+					return inputError(err, args[0])
+				}
+				batch.SampleField, batch.MadeAt = schema.SampleColumn, info.ModTime()
 			}
 			if err := writer.UpsertMany(command.Context(), sqlite.New(), batch, warn); err != nil {
 				return err
@@ -101,6 +130,8 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 		},
 	}
 	command.Flags().StringVar(&module, "module", "", "MultiQC module whose per-sample data is written, such as fastp")
+	command.Flags().StringVar(&mapSample, "map-sample", mapSample, "colligo: every sample is one of the Colligo study, and its FASTQs are the inputs; as-is: the names of the report")
+	addRulesFlags(command, &chosenRules)
 	return command
 }
 

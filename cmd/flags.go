@@ -6,6 +6,9 @@ import (
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/rules"
+	"github.com/colligo-go/scribo/internal/writer"
+	"github.com/spf13/cobra"
 )
 
 func usageFor(command, format string, args ...any) *exitcode.Error {
@@ -46,4 +49,16 @@ func parseKeys(texts []string, command string) (db.Key, error) {
 		return nil, usageFor(command, "--key is required")
 	}
 	return key, nil
+}
+
+func addRulesFlags(command *cobra.Command, chosen *writer.Rules) {
+	command.Flags().StringVar(&chosen.Path, "rules", "", "file of rules the values must obey (default "+rules.FileName+" next to the database, when it exists)")
+	command.Flags().BoolVar(&chosen.Require, "require-rules", false, "fail when there is no rule for the table or a rule cannot be checked")
+}
+
+func requireRulesPath(command *cobra.Command, name string, chosen writer.Rules) error {
+	if command.Flags().Changed("rules") && chosen.Path == "" {
+		return usageFor(name, "--rules needs a path")
+	}
+	return nil
 }

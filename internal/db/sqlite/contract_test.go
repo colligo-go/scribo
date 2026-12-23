@@ -53,23 +53,27 @@ func rowCount(t *testing.T, path, table string) int {
 	return count
 }
 
-func TestEnsureContractTablesCreatesStrictToolRuns(t *testing.T) {
+func TestEnsureContractTablesCreatesEachOneStrict(t *testing.T) {
 	backend := openBackend(t, newDatabaseFile(t), localFS, db.OpenOptions{})
 
 	if err := backend.EnsureContractTables(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	exists, err := backend.TableExists(context.Background(), "tool_runs")
-	if err != nil || !exists {
-		t.Fatalf("TableExists(tool_runs) = %v, %v", exists, err)
+	for _, table := range []string{"tool_runs", "result_inputs", "input_signals"} {
+		var strict int
+		if err := backend.db.QueryRow(`SELECT "strict" FROM pragma_table_list(?)`, table).Scan(&strict); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if strict != 1 {
+			t.Errorf("%s: strict = %d, want 1", table, strict)
+		}
 	}
-	var strict int
-	if err := backend.db.QueryRow(`SELECT "strict" FROM pragma_table_list('tool_runs')`).Scan(&strict); err != nil {
-		t.Fatal(err)
-	}
-	if strict != 1 {
-		t.Errorf("strict = %d, want 1", strict)
+	for _, index := range []string{"idx_result_inputs_root", "idx_result_inputs_record", "idx_input_signals_root"} {
+		var found int
+		if err := backend.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name = ?`, index).Scan(&found); err != nil || found != 1 {
+			t.Errorf("index %s: found %d (%v), want 1", index, found, err)
+		}
 	}
 }
 
@@ -193,6 +197,48 @@ func TestDivergentToolRunsIsRefused(t *testing.T) {
 			}
 			if count := rowCount(t, path, "tool_runs"); count != 0 {
 				t.Errorf("tool_runs has %d rows, want 0", count)
+			}
+		})
+	}
+}
+
+func TestADivergentTableIsRefusedAmongTheOthers(t *testing.T) {
+	variants := []struct {
+		name    string
+		table   string
+		old     string
+		new     string
+		mention string
+	}{
+		{"tool_runs without step", "tool_runs", "    step             TEXT,\n", "", "tool_runs differs from CONTRACT.md: column step is missing"},
+		{"result_inputs without field", "result_inputs", "    field        TEXT,\n", "", "result_inputs differs from CONTRACT.md: column field is missing"},
+		{"result_inputs of another run table", "result_inputs", "REFERENCES tool_runs(id)", "REFERENCES runs(id)", "result_inputs differs from CONTRACT.md: foreign key on run_id differs"},
+		{"input_signals not strict", "input_signals", ") STRICT;", ");", "input_signals differs from CONTRACT.md: table is not STRICT"},
+	}
+	for _, variant := range variants {
+		t.Run(variant.name, func(t *testing.T) {
+			path, handle := rawDatabase(t)
+			for _, table := range contract.Tables {
+				ddl := table.DDL
+				if table.Name == variant.table {
+					if ddl = strings.Replace(ddl, variant.old, variant.new, 1); ddl == table.DDL {
+						t.Fatal("variant is identical to the contract DDL")
+					}
+				}
+				if _, err := handle.Exec(ddl); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handle.Close()
+			before := schemaSnapshot(t, path)
+
+			domain := openError(t, path)
+
+			if domain.Code != "contract_mismatch" || domain.Status != exitcode.Database || domain.Message != variant.mention {
+				t.Errorf("status %d code %q message %q, want %d contract_mismatch %q", domain.Status, domain.Code, domain.Message, exitcode.Database, variant.mention)
+			}
+			if after := schemaSnapshot(t, path); after != before {
+				t.Errorf("schema changed:\nbefore %s\nafter  %s", before, after)
 			}
 		})
 	}

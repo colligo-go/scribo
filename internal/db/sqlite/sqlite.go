@@ -23,6 +23,7 @@ type Backend struct {
 	warnings    []exitcode.Warning
 	detect      func(string) (FSInfo, error)
 	txOpen      bool
+	colligo     *bool
 }
 
 func New() *Backend {
@@ -74,7 +75,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	}
 	b.db = handle
 
-	if err := b.checkTable(ctx, "tool_runs", contract.ToolRunsDDL, "CONTRACT.md"); err != nil {
+	if err := b.checkTables(ctx, contractDocument, contract.Tables...); err != nil {
 		b.Close()
 		translated := translate(err)
 		var domain *exitcode.Error
@@ -87,7 +88,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 }
 
 func (b *Backend) resolveAccess(file string, filesystem FSInfo, readOnly bool) (url.Values, error) {
-	b.archive, b.warnings = nil, nil
+	b.archive, b.warnings, b.colligo = nil, nil, nil
 	b.journalMode = "delete"
 	if filesystem.Local {
 		b.journalMode = "wal"

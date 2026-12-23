@@ -41,29 +41,11 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 		warn(warning)
 	}
 
-	names := make([]string, 0, len(req.Key)+1)
-	for name := range req.Key {
-		names = append(names, name)
-	}
+	var fields []string
 	if req.Field != "" {
-		names = append(names, req.Field)
+		fields = append(fields, req.Field)
 	}
-	columns, err := validate.Columns(ctx, backend, req.Table, names)
-	if err != nil {
-		return LogResult{}, err
-	}
-	uniqueKeys, err := backend.UniqueKeys(ctx, req.Table)
-	if err != nil {
-		return LogResult{}, err
-	}
-	if err := validate.Key(req.Table, uniqueKeys, req.Key); err != nil {
-		return LogResult{}, err
-	}
-	key, err := validate.CanonicalKey(columns, req.Key)
-	if err != nil {
-		return LogResult{}, err
-	}
-	recordKey, err := history.RecordKey(columns, key)
+	record, err := validate.RecordOf(ctx, backend, req.Table, req.Key, fields...)
 	if err != nil {
 		return LogResult{}, err
 	}
@@ -76,12 +58,12 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 			return LogResult{}, err
 		}
 	}
-	rows, err := backend.HistoryOf(ctx, req.Table, recordKey, req.Field)
+	rows, err := backend.HistoryOf(ctx, req.Table, record.RecordKey, req.Field)
 	if err != nil {
 		return LogResult{}, err
 	}
 	if len(rows) == 0 {
-		exists, err := backend.RecordExists(ctx, req.Table, key)
+		exists, err := backend.RecordExists(ctx, req.Table, record.Key)
 		if err != nil {
 			return LogResult{}, err
 		}

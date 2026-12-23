@@ -85,6 +85,69 @@ type FieldChange struct {
 	NewValue Value
 }
 
+// InputKind tells the two things a result can be made from.
+type InputKind string
+
+const (
+	// InputFile is a file, known by the BLAKE3 root of its bytes.
+	InputFile InputKind = "file"
+	// InputResult is another record, as it was when it was used.
+	InputResult InputKind = "result"
+)
+
+// Input is what a value was made from. Two inputs are the same when both
+// fields are: for a file that is the same bytes, wherever they are kept.
+type Input struct {
+	Kind InputKind
+	Root string
+}
+
+// InputEdge says that one field of one record depends on an input.
+type InputEdge struct {
+	Table     string
+	RecordKey string
+	Field     string
+	Input     Input
+}
+
+// File is what Colligo keeps of one file. Root is empty for a file it has
+// not read yet, and Verified is nil for one that no read has verified.
+type File struct {
+	Root     string
+	Path     string
+	Status   string
+	Verified *Baseline
+}
+
+// Baseline is the stat Colligo took with its last read of a file: the root
+// stands for the bytes only while a new stat gives the same. ModTime has the
+// layout of CONTRACT.md §3, and Inode is 0 where the system has none.
+type Baseline struct {
+	Size    int64
+	ModTime string
+	Inode   int64
+}
+
+// Reads is what Colligo knows of the reads of a FASTQ. Counted is false when
+// it has no records fact for it, and then Reads and Bases say nothing.
+type Reads struct {
+	Counted bool
+	Reads   int64
+	Bases   int64
+}
+
+// Signal is something Scribo saw that casts doubt on an input, for Colligo
+// to read. Detail is canonical JSON with the numbers behind it.
+type Signal struct {
+	Root   string
+	Signal string
+	Source string
+	Detail string
+}
+
+// SignalSuspect says that an input gave an impossible result.
+const SignalSuspect = "suspect"
+
 // Tx is one BEGIN IMMEDIATE transaction. It does not embed Backend: SQLite
 // has no nested transactions, and the narrow interface makes a call to the
 // Backend from inside a Tx impossible to write. Reads of the current state
@@ -109,6 +172,19 @@ type Tx interface {
 
 	// AppendHistory adds one history row per change under runID.
 	AppendHistory(ctx context.Context, table string, recordKey string, changes []FieldChange, runID int64, at time.Time, source HistorySource) error
+
+	// CurrentInputs returns the current edges of each field of a record, as
+	// CONTRACT.md §3 defines them: those of the run that added the last one.
+	// A field with no edge is not in the map.
+	CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
+
+	// AppendInputs adds one edge row per element under runID.
+	AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+
+	// LastHistoryID returns the id of the last history row of a record, 0
+	// when it has none. Ids follow the order of the commits, so any later
+	// change of the record has a greater one.
+	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
 
 	Commit() error
 
@@ -177,6 +253,33 @@ type Backend interface {
 	// the same order. Values are rendered like the history's. It reads
 	// outside any transaction and never feeds the history.
 	SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
+
+	// ResolveSample returns the accession of the sample that has ref as its
+	// accession or its id in Colligo's samples table. The accession is the
+	// name of a sample in a result; the id is a hash only Colligo uses. It
+	// is a colligo_required error when the database holds no Colligo study.
+	ResolveSample(ctx context.Context, ref string) (string, error)
+
+	// FileAt returns the row of Colligo's files table for a path relative to
+	// the directory of the database, with "/" as the separator. The boolean
+	// is false when there is none, or no Colligo study at all.
+	FileAt(ctx context.Context, path string) (File, bool, error)
+
+	// FastqsOf returns the paths of the FASTQs Colligo holds for a sample, in
+	// order, each relative to the directory of the database. A file that
+	// another replaced is left out, and so is one Colligo never read.
+	FastqsOf(ctx context.Context, accession string) ([]string, error)
+
+	// FastqReads returns the reads of every root that Colligo knows to be a
+	// FASTQ, by the format of a file or by a fact of its FASTQ extractor. A
+	// root it does not know as one is not in the map. When versions of the
+	// extractor disagree, the fact extracted last counts.
+	FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
+
+	// RecordSignals stores signals in input_signals in a transaction of its
+	// own: they are about a write that was refused, so they must not go away
+	// with it.
+	RecordSignals(ctx context.Context, runID int64, signals []Signal) error
 
 	// BeginTx opens a BEGIN IMMEDIATE transaction. While it is open every
 	// other Backend method returns an internal error: the pool holds one

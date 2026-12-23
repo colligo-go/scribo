@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
+	"github.com/colligo-go/scribo/internal/rules"
 	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
@@ -19,7 +21,10 @@ type Request struct {
 	DB          string
 	Table       string
 	Key         db.Key
+	SampleField string
 	Values      db.Values
+	Inputs      []Input
+	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
 	ArgvShape   string
@@ -28,13 +33,17 @@ type Request struct {
 type Record struct {
 	Key    db.Key
 	Values db.Values
+	Inputs []Input
 	Name   string
 }
 
 type Batch struct {
 	DB          string
 	Table       string
+	SampleField string
 	Records     []Record
+	MadeAt      time.Time
+	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
 	ArgvShape   string
@@ -49,12 +58,16 @@ type Change struct {
 type plan struct {
 	columns map[string]db.Column
 	records []recordPlan
+	rules   rulesPlan
 }
 
 type recordPlan struct {
 	Record
 	key       db.Key
 	recordKey string
+	inputs    []inputPlan
+	fastqs    []inputPlan
+	reads     rules.Inputs
 }
 
 func Upsert(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) error {
@@ -69,7 +82,9 @@ func (r Request) batch() Batch {
 	return Batch{
 		DB:          r.DB,
 		Table:       r.Table,
-		Records:     []Record{{Key: r.Key, Values: r.Values}},
+		SampleField: r.SampleField,
+		Records:     []Record{{Key: r.Key, Values: r.Values, Inputs: r.Inputs}},
+		Rules:       r.Rules,
 		Mode:        r.Mode,
 		BusyTimeout: r.BusyTimeout,
 		ArgvShape:   r.ArgvShape,
@@ -91,7 +106,7 @@ func open(ctx context.Context, backend db.Backend, path string, busyTimeout int,
 	return nil
 }
 
-func prepare(ctx context.Context, backend db.Backend, batch Batch) (plan, error) {
+func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exitcode.Warning)) (plan, error) {
 	names := fieldNames(batch.Records)
 	var byName map[string]db.Column
 	var err error
@@ -113,6 +128,19 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch) (plan, error)
 		if err := validate.Key(batch.Table, uniqueKeys, record.Key); err != nil {
 			return plan{}, err
 		}
+		if batch.SampleField != "" {
+			accession, err := backend.ResolveSample(ctx, record.Key[batch.SampleField].Raw)
+			if err != nil {
+				return plan{}, inRecord(record, "", err)
+			}
+			record.Key = maps.Clone(record.Key)
+			record.Key[batch.SampleField] = db.Value{Raw: accession}
+			if !batch.MadeAt.IsZero() {
+				if record.Inputs, err = fastqsOf(ctx, backend, batch, accession); err != nil {
+					return plan{}, inRecord(record, "", err)
+				}
+			}
+		}
 		canonicalKey, err := validate.CanonicalKey(byName, record.Key)
 		if err != nil {
 			return plan{}, inRecord(record, "", err)
@@ -128,6 +156,15 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch) (plan, error)
 		}
 		p.records[i] = recordPlan{Record: record, key: canonicalKey, recordKey: recordKey}
 	}
+	if p.rules, err = planRules(ctx, backend, batch, byName, warn); err != nil {
+		return plan{}, err
+	}
+	if err := planInputs(ctx, backend, batch, p.records, warn); err != nil {
+		return plan{}, err
+	}
+	if err := p.rules.planReads(ctx, backend, p.records); err != nil {
+		return plan{}, err
+	}
 	return p, nil
 }
 
@@ -136,7 +173,7 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 		return err
 	}
 	defer backend.Close()
-	p, err := prepare(ctx, backend, batch)
+	p, err := prepare(ctx, backend, batch, warn)
 	if err != nil {
 		return err
 	}
@@ -152,14 +189,20 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 		return err
 	}
 
-	runID, err := backend.BeginRun(ctx, run.Meta(batch.ArgvShape, ""))
+	meta := run.Meta(batch.ArgvShape, "")
+	meta.ConfigHash = p.rules.hash
+	runID, err := backend.BeginRun(ctx, meta)
 	if err != nil {
 		return err
 	}
-	writeErr := run.Interrupted(ctx, write(ctx, backend, batch, p, runID, warn))
+	var checked verdict
+	writeErr := run.Interrupted(ctx, write(ctx, backend, batch, p, runID, &checked, warn))
 	endCtx, cancel := run.EndContext(ctx)
 	defer cancel()
 	if writeErr != nil {
+		if checked.refused {
+			recordSignals(endCtx, backend, batch.Table, runID, checked, warn)
+		}
 		if endErr := backend.EndRun(endCtx, runID, statusOf(writeErr)); endErr != nil {
 			warn(exitcode.Warning{
 				Code:    exitcode.CodeInternal,
@@ -183,7 +226,7 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 		return nil, err
 	}
 	defer backend.Close()
-	p, err := prepare(ctx, backend, req.batch())
+	p, err := prepare(ctx, backend, req.batch(), warn)
 	if err != nil {
 		return nil, err
 	}
@@ -197,12 +240,24 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	}
 	defer tx.Rollback()
 	record := p.records[0]
+	for _, input := range record.inputs {
+		if err := requireResult(ctx, tx, input); err != nil {
+			return nil, err
+		}
+	}
 	reconciled, _, err := reconciliation(ctx, tx, req.Table, p.columns, record)
 	if err != nil {
 		return nil, err
 	}
 	written, err := tx.Upsert(ctx, req.Table, record.key, req.Values, req.Mode)
 	if err != nil {
+		return nil, err
+	}
+	var checked verdict
+	if err := checked.evaluate(ctx, tx, req.Table, p.rules, record); err != nil {
+		return nil, err
+	}
+	if err := checked.conclude(p.rules.require, warn); err != nil {
 		return nil, err
 	}
 	if err := tx.Rollback(); err != nil {
@@ -220,12 +275,13 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 }
 
 type reconciledRecord struct {
+	table   string
 	record  recordPlan
 	changes []db.FieldChange
 	deleted bool
 }
 
-func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID int64, warn func(exitcode.Warning)) error {
+func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID int64, checked *verdict, warn func(exitcode.Warning)) error {
 	tx, err := backend.BeginTx(ctx)
 	if err != nil {
 		return err
@@ -233,18 +289,32 @@ func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID i
 	defer tx.Rollback()
 	at := time.Now()
 
-	var found []reconciledRecord
+	var found, usedAndFound []reconciledRecord
 	for _, record := range p.records {
+		used, err := reconcileResults(ctx, tx, record.inputs, runID, at)
+		if err != nil {
+			return inRecord(record.Record, "", err)
+		}
+		usedAndFound = append(usedAndFound, used...)
 		reconciled, deleted, err := writeRecord(ctx, tx, batch, p.columns, record, runID, at)
 		if err != nil {
 			return inRecord(record.Record, "", err)
 		}
 		if len(reconciled) > 0 {
-			found = append(found, reconciledRecord{record: record, changes: reconciled, deleted: deleted})
+			found = append(found, reconciledRecord{table: batch.Table, record: record, changes: reconciled, deleted: deleted})
 		}
+		if err := checked.evaluate(ctx, tx, batch.Table, p.rules, record); err != nil {
+			return inRecord(record.Record, "", err)
+		}
+	}
+	if err := checked.conclude(p.rules.require, warn); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
+	}
+	for _, used := range usedAndFound {
+		warn(reconciledWarning(used.table, used.record.recordKey, used.changes, used.deleted))
 	}
 	switch {
 	case len(found) == 0:
@@ -257,14 +327,9 @@ func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID i
 }
 
 func writeRecord(ctx context.Context, tx db.Tx, batch Batch, columns map[string]db.Column, record recordPlan, runID int64, at time.Time) ([]db.FieldChange, bool, error) {
-	reconciled, deleted, err := reconciliation(ctx, tx, batch.Table, columns, record)
+	reconciled, deleted, err := reconcile(ctx, tx, batch.Table, columns, record, runID, at)
 	if err != nil {
 		return nil, false, err
-	}
-	if len(reconciled) > 0 {
-		if err := tx.AppendHistory(ctx, batch.Table, record.recordKey, reconciled, runID, at, db.SourceReconciled); err != nil {
-			return nil, false, err
-		}
 	}
 
 	changes, err := tx.Upsert(ctx, batch.Table, record.key, record.Values, batch.Mode)
@@ -276,7 +341,19 @@ func writeRecord(ctx context.Context, tx db.Tx, batch Batch, columns map[string]
 			return nil, false, err
 		}
 	}
+	if err := appendInputs(ctx, tx, batch.Table, record, runID, at); err != nil {
+		return nil, false, err
+	}
 	return reconciled, deleted, nil
+}
+
+func reconcile(ctx context.Context, tx db.Tx, table string, columns map[string]db.Column, record recordPlan, runID int64, at time.Time) ([]db.FieldChange, bool, error) {
+	changes, deleted, err := reconciliation(ctx, tx, table, columns, record)
+	if err != nil || len(changes) == 0 {
+		return nil, false, err
+	}
+	err = tx.AppendHistory(ctx, table, record.recordKey, changes, runID, at, db.SourceReconciled)
+	return changes, deleted, err
 }
 
 func reconciliation(ctx context.Context, tx db.Tx, table string, columns map[string]db.Column, record recordPlan) ([]db.FieldChange, bool, error) {
