@@ -70,6 +70,8 @@ In HPC, shared scratch is almost always NFS, Lustre or GPFS, and WAL on a networ
 
 The list names the local filesystems. It used to name the network ones, and CephFS and BeeGFS were not on it, so a database there opened in WAL without a word. A list of what is dangerous is wrong on the day something new appears; a list of what is safe is only slower.
 
+Reading is where a study spends most of its life, and a finished study is often archived as read-only. `query` used to turn every database into WAL before reading it, so it changed a file it had no business changing, and an archive did not open at all. Now a reading command takes the database as it finds it.
+
 ### Spool: the value is the atomic merge with history
 
 The pattern recommended for HPC is spool: each job writes a local file and an `upsert --batch` consolidates at the end. That looks like the "TSV + update script" that Scribo replaces, and it is — in the intermediate format. The difference is in the merge: atomic, with per-field history, provenance and invariants checked. The intermediate file is not the problem; the merge without guarantees is.

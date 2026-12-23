@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -22,14 +23,12 @@ func init() {
 	sqlite.RegisterConnectionHook(verifyPragmas)
 }
 
-func buildDSN(absPath string, journalMode string, busyTimeoutMS int) string {
+func buildDSN(absPath string, access url.Values, busyTimeoutMS int) string {
 	location := url.URL{Scheme: "file", Path: absPath}
-	query := url.Values{}
-	query.Set("mode", "rw")
+	query := maps.Clone(access)
 	query.Set("_txlock", "immediate")
 	query.Set("_busy_timeout", strconv.Itoa(busyTimeoutMS))
 	query.Set("_foreign_keys", "1")
-	query.Set("_journal_mode", journalMode)
 	query.Set("_synchronous", "NORMAL")
 	location.RawQuery = query.Encode()
 	return location.String()

@@ -7,7 +7,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
-	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -31,14 +30,13 @@ type LogResult struct {
 
 func Log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
 	result, err := log(ctx, backend, req, warn)
-	return result, run.Interrupted(ctx, err)
+	return result, finish(ctx, backend, err)
 }
 
 func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout}); err != nil {
+	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
 		return LogResult{}, err
 	}
-	defer backend.Close()
 	for _, warning := range backend.Warnings() {
 		warn(warning)
 	}

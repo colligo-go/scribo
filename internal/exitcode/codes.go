@@ -49,7 +49,7 @@ var Codes = []CodeInfo{
 	{CodeFileExists, File, "the output file exists and --overwrite was not given"},
 	{CodeModuleNotFound, File, "the MultiQC report has no such module"},
 	{CodeBatchFailed, File, "a line of the batch failed; nothing was written"},
-	{CodeDBBusy, System, "another process holds the write lock"},
+	{CodeDBBusy, System, "another process is writing to the database"},
 	{CodePermissionDenied, System, "the file cannot be read or written"},
 	{CodeSyncedPath, System, "the database is in a synced folder"},
 	{CodePragmaIneffective, System, "a PRAGMA did not take effect"},

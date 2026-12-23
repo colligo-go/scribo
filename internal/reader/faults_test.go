@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
@@ -32,6 +34,11 @@ func (b *interleaved) afterTheFirstRead() {
 func (b *interleaved) HistoryOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
 	defer b.afterTheFirstRead()
 	return b.Backend.HistoryOf(ctx, table, recordKey, field)
+}
+
+func (b *interleaved) SelectRows(ctx context.Context, table string, where []db.Predicate, fields []string, limit int) (db.Rows, error) {
+	defer b.afterTheFirstRead()
+	return b.Backend.SelectRows(ctx, table, where, fields, limit)
 }
 
 func (b *interleaved) LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error) {
@@ -123,6 +130,50 @@ func TestEveryBackendFailureOfALogIsReturned(t *testing.T) {
 				result, err := Log(context.Background(), backend, request, ignore)
 				return len(result.Rows) + len(result.State), err
 			})
+		})
+	}
+}
+
+func TestAnArchiveThatChangesWhileItIsReadGivesNoAnswer(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only file")
+	}
+	key := db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}}
+	for name, read := range map[string]func(backend db.Backend, path string) error{
+		"query": func(backend db.Backend, path string) error {
+			_, err := Query(context.Background(), backend, QueryRequest{DB: path, Table: "rnaseq_qc"}, ignore)
+			return err
+		},
+		"log": func(backend db.Backend, path string) error {
+			_, err := Log(context.Background(), backend, LogRequest{DB: path, Table: "rnaseq_qc", Key: key}, ignore)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := readable(t)
+			yesterday := time.Now().Add(-24 * time.Hour)
+			if err := os.Chtimes(path, yesterday, yesterday); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			if err := read(sqlite.New(), path); err != nil {
+				t.Fatalf("reading the archive: %v", err)
+			}
+			backend := &interleaved{Backend: sqlite.New(), write: func() {
+				if err := os.Chmod(path, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				writeReads(t, path, "3")
+			}}
+
+			err := read(backend, path)
+
+			var domain *exitcode.Error
+			if !errors.As(err, &domain) || domain.Code != "db_busy" {
+				t.Errorf("error = %v, want db_busy", err)
+			}
 		})
 	}
 }

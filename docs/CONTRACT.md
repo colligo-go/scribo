@@ -43,7 +43,10 @@ Identical in both tools, each implementing it in its own code.
 
 Neither tool opens a shared database in `WAL` on a filesystem that is not in the table. WAL requires shared memory between processes on the same host; on NFS it is silent corruption. The table names what is local, and not what is a network, because the two mistakes do not cost the same: `DELETE` on a local filesystem is only slower, and no list of network filesystems (NFS, SMB, Lustre, GPFS, CephFS, BeeGFS, most of FUSE, 9P) is ever complete.
 
-On a local filesystem a command that only reads may leave the journal mode as it finds it. Both modes are safe there, and changing the mode writes to the file, which a study archived as read-only does not allow.
+A command that only reads has two exceptions, because changing the journal mode writes to the file:
+
+- On a local filesystem it may leave the journal mode as it finds it. Both modes are safe there.
+- On any filesystem, a database in `WAL` that the user cannot write to, or whose directory they cannot write to, may be opened with `immutable=1` while it has no `-wal` file or an empty one. A study archived as read-only is then read without locks and gains no file. The size and the modification time of the database are compared before and after, and an answer read from a file that changed is refused.
 
 ---
 

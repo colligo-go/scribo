@@ -13,6 +13,13 @@ type OpenOptions struct {
 	// BusyTimeout is how long, in milliseconds, a connection waits for a
 	// lock held by another process before giving up. Zero means 5000.
 	BusyTimeout int
+
+	// ReadOnly says that the caller only reads. On a local filesystem the
+	// journal mode then stays as it is, because changing it writes to the
+	// file. A WAL database that cannot be written, or whose directory
+	// cannot, is read as an archive: without locks and without creating
+	// files next to it.
+	ReadOnly bool
 }
 
 // RunMeta describes one execution of the tool, recorded in tool_runs. It
@@ -120,11 +127,13 @@ type Backend interface {
 	Open(ctx context.Context, path string, opts OpenOptions) error
 
 	// Close releases the database. It is safe to call on a Backend that
-	// never opened.
+	// never opened. After reading an archive (see OpenOptions.ReadOnly) it
+	// returns db_busy when the file changed meanwhile: what was read cannot
+	// be trusted.
 	Close() error
 
-	// JournalMode reports the journal mode the database was opened with,
-	// in lower case: "wal" or "delete".
+	// JournalMode reports the journal mode of the open database, in lower
+	// case: "wal" or "delete".
 	JournalMode() string
 
 	// Warnings returns what Open found worth telling the user. A Backend
