@@ -100,6 +100,7 @@ type Backend interface {
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
     ResolveSample(ctx context.Context, ref string) (string, error)
     FileAt(ctx context.Context, path string) (File, bool, error)
+    FastqsOf(ctx context.Context, accession string) ([]string, error)
     FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedNodes(ctx context.Context) ([]Node, error)
@@ -689,7 +690,9 @@ scribo ingest somalier --db DB somalier.pairs.tsv [--relatedness-min 0.8] [--rel
 scribo ingest ngscheckmate --db DB output_all.txt
 ```
 
-`ingest multiqc FILE` writes the report read as in *Reading a MultiQC report* to an existing table: the General Statistics by default, the per-sample fields of one module with `--module NAME`. One record per sample, keyed `{sample: <MultiQC sample name>}`, verbatim (`--map-sample as-is`, the default and, in Slice 2, the only mode): no suffix such as `_R1` or `_trimmed` is stripped by guessing, since a wrong guess merges two samples. `--map-sample colligo` (Slice 3) resolves MultiQC sample names against `samples`; a name with no match → `unknown_sample`, nothing stored.
+`ingest multiqc FILE` writes the report read as in *Reading a MultiQC report* to an existing table: the General Statistics by default, the per-sample fields of one module with `--module NAME`. One record per sample, keyed `{sample: <MultiQC sample name>}`, verbatim (`--map-sample as-is`, the default): no suffix such as `_R1` or `_trimmed` is stripped by guessing, since a wrong guess merges two samples.
+
+`--map-sample colligo` resolves each MultiQC sample name as `--sample` does, and refuses the report with `unknown_sample` when one is not in the study: nothing is stored. Rows that name one FASTQ (`SRR0000001_1`), as FastQC gives them, are such names, so the module to import is one that names whole samples. Each sample then gets its FASTQs as inputs, as `--input` would (§9), and the `input.*` rules (§8) apply: they are the files of Colligo with format `fastq` for that accession, in any experiment, that Colligo has read and that no other file replaced. A sample without one is `input_not_found` (exit 4). A FASTQ modified after the report is `stale_results` (exit 3): Colligo writes a file when it fetches it, so a report older than the FASTQ was made from the one before, and linking it to the new one would call stale numbers current. The way out is to run the pipeline again, or `as-is`, which links nothing.
 
 - Every sample goes through `writer.UpsertMany`: steps 1–8 of §5 for every record before anything is begun (table, columns, the key rule of §4, so the table needs `UNIQUE ("sample")`, and the coercion of every value), then one `BeginRun`, one transaction in which each record, in sample order, is reconciled, upserted and given its history rows, one `Commit` and one `EndRun`. An error on any sample rolls back every sample and names it, and the metric when there is one: `sample HG003_father, metric "pct_duplication": …`. An error before the run writes nothing at all; an error inside it leaves the one failed run in `tool_runs`, as in §5.
 - Every column the report gives values for must be a column of the table. Missing ones → `column_not_found`, exit 2, listing all of them (`2 columns do not exist in fastp_qc: pct_duplication, pct_surviving`), with the context `regenerate the table with scribo schema or add the columns with ALTER TABLE`; nothing is written. Columns of the table that the report does not have, and samples of the table that it does not list, are left as they are; so is a metric that a sample lacks or gives as `null`.

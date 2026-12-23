@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,5 +182,32 @@ func TestFastqReads(t *testing.T) {
 	for _, value := range []string{"[]", `{"records":1}`, `{"bases":1}`, `{"records":"1","bases":1}`} {
 		_, err := colligoBackend(t, fact("x", "fastq-5", value, "2026-01-01T00:00:00.000Z")).FastqReads(ctx, []string{"x"})
 		requireCode(t, err, exitcode.Database, "contract_mismatch")
+	}
+}
+
+func TestFastqsOf(t *testing.T) {
+	const directory = "ena/PRJEB0001/"
+	mates := []string{directory + "SRR0000001_1.fastq.gz", directory + "SRR0000001_2.fastq.gz"}
+	replaced := openBackend(t, dbtest.ColligoStudy(t, "replaced.sql"), localFS, db.OpenOptions{})
+	tests := []struct {
+		name      string
+		backend   *Backend
+		accession string
+		want      []string
+	}{
+		{"a pair", colligoBackend(t), "SRR0000001", mates},
+		{"unknown", colligoBackend(t), "SRR9", nil},
+		{"replaced", replaced, "SRR0000002", []string{directory + "4fab9da8/SRR0000002.fastq.gz"}},
+		{"in doubt", colligoBackend(t, "UPDATE files SET status = 'stale'"), "SRR0000001", mates},
+		{"never read", colligoBackend(t, "UPDATE files SET blake3_root = NULL WHERE path LIKE '%_2.fastq.gz'"), "SRR0000001", mates[:1]},
+		{"another format", colligoBackend(t, "UPDATE files SET format = 'bam'"), "SRR0000001", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.backend.FastqsOf(context.Background(), tt.accession)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("FastqsOf(%s) = %v, %v, want %v", tt.accession, got, err, tt.want)
+			}
+		})
 	}
 }

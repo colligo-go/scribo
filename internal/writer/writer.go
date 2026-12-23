@@ -42,6 +42,7 @@ type Batch struct {
 	Table       string
 	SampleField string
 	Records     []Record
+	MadeAt      time.Time
 	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
@@ -134,6 +135,11 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 			}
 			record.Key = maps.Clone(record.Key)
 			record.Key[batch.SampleField] = db.Value{Raw: accession}
+			if !batch.MadeAt.IsZero() {
+				if record.Inputs, err = fastqsOf(ctx, backend, batch, accession); err != nil {
+					return plan{}, inRecord(record, "", err)
+				}
+			}
 		}
 		canonicalKey, err := validate.CanonicalKey(byName, record.Key)
 		if err != nil {

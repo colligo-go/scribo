@@ -35,6 +35,14 @@ scribo query --db study.db --table fastp_qc --fields sample,tool_version,before_
 
 Ingesting the same report again records nothing new; a report whose values changed adds one history row per changed value.
 
+In the database of a Colligo study, `--map-sample colligo` checks every sample name against the study and links each value to the FASTQs it came from; `upsert --sample` and `--input` do the same for one record. `scribo.rules.toml`, next to the database, says what cannot be true, and a write that breaks a rule is refused:
+
+```toml
+[[rule]]
+table = "fastp_qc"
+check = "before_filtering_total_reads <= input.reads"
+```
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

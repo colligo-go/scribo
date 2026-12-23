@@ -50,6 +50,7 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"SelectRows":           func() error { _, err := backend.SelectRows(gone, "rnaseq_qc", where, nil, 0); return err },
 		"ResolveSample":        func() error { _, err := backend.ResolveSample(gone, "SRR0000001"); return err },
 		"FileAt":               func() error { _, _, err := backend.FileAt(gone, "a.bam"); return err },
+		"FastqsOf":             func() error { _, err := backend.FastqsOf(gone, "SRR0000001"); return err },
 		"FastqReads":           func() error { _, err := backend.FastqReads(gone, []string{"a"}); return err },
 		"RecordSignals":        func() error { return backend.RecordSignals(gone, runID, []db.Signal{{Signal: db.SignalSuspect}}) },
 		"BeginTx":              func() error { _, err := backend.BeginTx(gone); return err },

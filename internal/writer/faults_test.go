@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
@@ -240,6 +241,40 @@ func TestEveryBackendFailureOfARefusedWriteWritesNoResult(t *testing.T) {
 				t.Errorf("the value was refused in %d runs of the sweep", signalled)
 			}
 			return
+		}
+	}
+}
+
+func TestEveryBackendFailureOfAnImportFromAStudyWritesNothing(t *testing.T) {
+	checks := filepath.Join(t.TempDir(), "rules.toml")
+	if err := os.WriteFile(checks, []byte("[[rule]]\ntable = 'rnaseq_qc'\ncheck = 'reads <= input.reads'"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for failAt := 1; ; failAt++ {
+		path := dbtest.ColligoStudy(t, "study.sql")
+		execute(t, path, "CREATE TABLE rnaseq_qc (sample TEXT UNIQUE, reads INTEGER)")
+		backend := &dbtest.Failing{Backend: sqlite.New(), FailAt: failAt}
+
+		err := UpsertMany(context.Background(), backend, Batch{
+			DB: path, Table: "rnaseq_qc", SampleField: "sample", MadeAt: time.Now(), Rules: Rules{Path: checks, Require: true},
+			Records: []Record{
+				{Key: db.Key{"sample": {Raw: "SRR0000001"}}, Values: db.Values{"reads": {Raw: "80"}}, Name: "SRR0000001"},
+				{Key: db.Key{"sample": {Raw: "SRR0000002"}}, Values: db.Values{"reads": {Raw: "30"}}, Name: "SRR0000002"},
+			},
+		}, ignore)
+
+		records := dump(t, path, "SELECT count(*) FROM rnaseq_qc")
+		if !backend.Reached() {
+			if err != nil || records != "2\n" {
+				t.Fatalf("no failure injected: %v, %s records", err, records)
+			}
+			return
+		}
+		if backend.Failed == "EndRun" || backend.Failed == "Rollback" {
+			continue
+		}
+		if !errors.Is(err, dbtest.ErrInjected) || records != "0\n" {
+			t.Errorf("call %d (%s): error %v, %s records, want the injected failure and none", failAt, backend.Failed, err, strings.TrimSpace(records))
 		}
 	}
 }

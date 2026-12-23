@@ -124,6 +124,29 @@ func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error
 	return file, true, nil
 }
 
+func (b *Backend) FastqsOf(ctx context.Context, accession string) ([]string, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT files.path FROM files JOIN samples ON samples.id = files.sample_id
+		WHERE samples.accession = ? AND files.format = 'fastq' AND files.status <> 'superseded'
+			AND files.path IS NOT NULL AND files.blake3_root IS NOT NULL
+		ORDER BY files.path`, accession)
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, translate(err)
+		}
+		paths = append(paths, path)
+	}
+	return paths, translate(rows.Err())
+}
+
 func (b *Backend) FastqReads(ctx context.Context, roots []string) (map[string]db.Reads, error) {
 	if err := b.guard(); err != nil {
 		return nil, err

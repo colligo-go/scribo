@@ -163,6 +163,7 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		},
 		"ResolveSample": func(ctx context.Context) error { _, err := backend.ResolveSample(ctx, "SRR0000001"); return err },
 		"FileAt":        func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
+		"FastqsOf":      func(ctx context.Context) error { _, err := backend.FastqsOf(ctx, "SRR0000001"); return err },
 		"FastqReads":    func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
 		"RecordSignals": func(ctx context.Context) error { return backend.RecordSignals(ctx, 1, []db.Signal{{}}) },
 		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },

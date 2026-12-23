@@ -97,6 +97,13 @@ func (f *Failing) FileAt(ctx context.Context, path string) (db.File, bool, error
 	return f.Backend.FileAt(ctx, path)
 }
 
+func (f *Failing) FastqsOf(ctx context.Context, accession string) ([]string, error) {
+	if err := f.fail("FastqsOf"); err != nil {
+		return nil, err
+	}
+	return f.Backend.FastqsOf(ctx, accession)
+}
+
 func (f *Failing) FastqReads(ctx context.Context, roots []string) (map[string]db.Reads, error) {
 	if err := f.fail("FastqReads"); err != nil {
 		return nil, err

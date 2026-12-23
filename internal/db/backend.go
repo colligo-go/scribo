@@ -265,6 +265,11 @@ type Backend interface {
 	// is false when there is none, or no Colligo study at all.
 	FileAt(ctx context.Context, path string) (File, bool, error)
 
+	// FastqsOf returns the paths of the FASTQs Colligo holds for a sample, in
+	// order, each relative to the directory of the database. A file that
+	// another replaced is left out, and so is one Colligo never read.
+	FastqsOf(ctx context.Context, accession string) ([]string, error)
+
 	// FastqReads returns the reads of every root that Colligo knows to be a
 	// FASTQ, by the format of a file or by a fact of its FASTQ extractor. A
 	// root it does not know as one is not in the map. When versions of the

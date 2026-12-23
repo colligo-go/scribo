@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/colligo-go/scribo/internal/db/dbtest"
 )
 
 const studyRules = `[[rule]]
@@ -246,5 +250,117 @@ func TestIngestNamesEveryValueThatBreaksARule(t *testing.T) {
 	got = runScribo(t, ingestTool(path, report)...)
 	if got.ExitCode != 0 || strings.Count(got.Stderr, "[rule_unavailable]") != 1 || !strings.Contains(got.Stderr, `records [["sample","S000000"]], [["sample","S000001"]], [["sample","S000002"]]`) {
 		t.Errorf("%+v, want one warning that names the three records", got)
+	}
+}
+
+func toolReport(t *testing.T, samples map[string]string) string {
+	t.Helper()
+	data := map[string]any{}
+	for name, reads := range samples {
+		data[name] = map[string]any{"Mapped_Reads": json.Number(reads)}
+	}
+	content, err := json.Marshal(map[string]any{
+		"report_general_stats_headers": map[string]any{"tool": map[string]any{"Mapped_Reads": map[string]any{"namespace": "Tool"}}},
+		"report_general_stats_data":    map[string]any{"tool": data},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeTemp(t, "multiqc_data.json", string(content))
+}
+
+func ingestStudy(t *testing.T, path, report string, args ...string) result {
+	t.Helper()
+	return runScribo(t, append([]string{"ingest", "multiqc", "--db", path, "--table", "rnaseq_qc", "--module", "tool", "--map-sample", "colligo", report}, args...)...)
+}
+
+func TestIngestLinksEachSampleOfTheStudyToItsFastqs(t *testing.T) {
+	t.Parallel()
+	path := colligoStudy(t, "replaced.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT")
+	writeRules(t, path, studyRules)
+	report := toolReport(t, map[string]string{"SRR0000001": "80", "401001d2dc26449c51c603c25f864482": "31"})
+
+	got := ingestStudy(t, path, report)
+
+	if got.ExitCode != 0 || got.Stdout != "" || strings.Count(got.Stderr, "WARNING") != 1 || !strings.Contains(got.Stderr, "[tool_version_unknown]") {
+		t.Fatalf("%+v, want a success that reads no FASTQ again", got)
+	}
+	if got := fmt.Sprint(query(t, path, "SELECT sample, Mapped_Reads FROM rnaseq_qc ORDER BY sample")); got != "[[SRR0000001 80] [SRR0000002 31]]" {
+		t.Errorf("records = %s", got)
+	}
+	const newRoot = "32a688c71ae9"
+	rows := query(t, path, "SELECT record_key, field, input_kind, input_root FROM result_inputs ORDER BY id")
+	want := [][]string{
+		{`[["sample","SRR0000002"]]`, newRoot}, {`[["sample","SRR0000001"]]`, mateOne}, {`[["sample","SRR0000001"]]`, mateTwo},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("edges = %v", rows)
+	}
+	for i, row := range rows {
+		if row[0] != want[i][0] || row[1] != "Mapped_Reads" || row[2] != "file" || !strings.HasPrefix(row[3], want[i][1]) {
+			t.Errorf("edge %d = %v, want %v", i, row, want[i])
+		}
+	}
+
+	refused := ingestStudy(t, path, toolReport(t, map[string]string{"SRR0000001": "80", "SRR0000002": "32"}))
+	requireFailure(t, refused, 3, "invariant_violated")
+	if got := query(t, path, "SELECT input_root FROM input_signals"); len(got) != 1 || !strings.HasPrefix(got[0][0], newRoot) {
+		t.Errorf("signals = %v, want one for the FASTQ of SRR0000002", got)
+	}
+}
+
+func TestIngestWithMapSampleRefusals(t *testing.T) {
+	t.Parallel()
+	known := map[string]string{"SRR0000001": "1", "SRR0000003": "1"}
+	tests := []struct {
+		name    string
+		samples map[string]string
+		prepare func(t *testing.T, path, report string)
+		args    []string
+		exit    int
+		code    string
+		want    string
+	}{
+		{"unknown sample", map[string]string{"SRR0000001": "1", "SRR0000001_1": "1"}, nil, nil, 3, "unknown_sample", `sample SRR0000001_1: no sample of the Colligo study has the accession or the id "SRR0000001_1"`},
+		{"FASTQ newer than the report", known, func(t *testing.T, path, _ string) {
+			later := time.Now().Add(time.Hour)
+			if err := os.Chtimes(fastq(path, "SRR0000003.fastq.gz"), later, later); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, 3, "stale_results", "SRR0000003.fastq.gz is newer than the results, so they were made from another file"},
+		{"FASTQ gone", known, func(t *testing.T, path, _ string) {
+			if err := os.Remove(fastq(path, "SRR0000003.fastq.gz")); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, 4, "input_not_found", "SRR0000003.fastq.gz does not exist"},
+		{"no FASTQ", known, func(t *testing.T, path, _ string) {
+			mustExec(t, path, "UPDATE files SET format = 'bam' WHERE path LIKE '%SRR0000003%'")
+		}, nil, 4, "input_not_found", "sample SRR0000003: Colligo holds no FASTQ of this sample"},
+		{"another mapping", known, nil, []string{"--map-sample", "guess"}, 1, "usage", `--map-sample must be colligo or as-is, not "guess"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := dbtest.ColligoStudy(t, "study.sql")
+			mustExec(t, path, studyTable)
+			report := toolReport(t, tt.samples)
+			if tt.prepare != nil {
+				tt.prepare(t, path, report)
+			}
+			got := ingestStudy(t, path, report, tt.args...)
+			requireFailure(t, got, tt.exit, tt.code)
+			if !strings.Contains(got.Stderr, tt.want) {
+				t.Errorf("stderr = %q, want %q", got.Stderr, tt.want)
+			}
+			if left := count(t, path, "rnaseq_qc"); left != "0" {
+				t.Errorf("%s records after a refusal", left)
+			}
+		})
+	}
+	alone := newDB(t, studyTable)
+	requireFailure(t, ingestStudy(t, alone, toolReport(t, known)), 2, "colligo_required")
+	as := ingestStudy(t, alone, toolReport(t, known), "--map-sample", "as-is")
+	if as.ExitCode != 0 || count(t, alone, "result_inputs") != "0" {
+		t.Errorf("as-is: %+v, want the names of the report and no input", as)
 	}
 }

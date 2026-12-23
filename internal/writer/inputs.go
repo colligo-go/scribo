@@ -3,6 +3,8 @@ package writer
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -69,6 +71,28 @@ func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []
 		}
 	}
 	return nil
+}
+
+func fastqsOf(ctx context.Context, backend db.Backend, batch Batch, accession string) ([]Input, error) {
+	paths, err := backend.FastqsOf(ctx, accession)
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound,
+			"Colligo holds no FASTQ of this sample", "fetch it with Colligo, or import the report with its own sample names")
+	}
+	inputs := make([]Input, len(paths))
+	for i, path := range paths {
+		inputs[i].Path = filepath.Join(filepath.Dir(batch.DB), filepath.FromSlash(path))
+		info, err := os.Stat(inputs[i].Path)
+		if err == nil && info.ModTime().After(batch.MadeAt) {
+			return nil, exitcode.New(exitcode.Data, exitcode.CodeStaleResults,
+				fmt.Sprintf("%s is newer than the results, so they were made from another file", inputs[i].Path),
+				"run the pipeline again on the new file")
+		}
+	}
+	return inputs, nil
 }
 
 func planResult(ctx context.Context, backend db.Backend, table, recordKey string, input Input) (inputPlan, error) {
