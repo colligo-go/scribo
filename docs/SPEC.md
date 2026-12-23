@@ -107,7 +107,7 @@ type Backend interface {
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
     Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
-    LastRowOfRun(ctx context.Context, table string, runID int64) (HistoryRow, bool, error)
+    LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
 
     BeginTx(ctx context.Context) (Tx, error)
 }
@@ -585,7 +585,7 @@ A key with no history: `key_not_found` (exit 3) when no record has it, an empty 
 
 `--with-runs` adds `tool_version`, `step` and `exit_code` of the run that wrote each row, read from `tool_runs`, to the history form in every format. `step` is empty when the run had none; `exit_code` is an empty cell in TSV, `null` in JSON and `∅` in `pretty` while the run is open or after it was killed. It does not apply to `--at`: with `--at` it is a usage error.
 
-`--at run:N` shows the state right after the last history row that run `N` wrote in this table, to any record: every row of the record up to that one in `(changed_at, id)` order, so two runs that share a `changed_at` are told apart by `id`. `N` must be an integer greater than zero (usage error otherwise). A run that wrote nothing in this table → `run_not_found`, exit 3, `run 7 wrote nothing to rnaseq_qc`. Run ids are not used as an order by themselves: two runs may start in one order and commit in the other. The approximate fields are found as with a timestamp.
+`--at run:N` shows the state right after the last history row that run `N` wrote in this table, to any record: every row of the record whose `id` is not greater than that one's. The `id` follows the order of the commits; `changed_at` is only comparable within a record (§4), and run `N` may have written another record from a node with another clock. The last row of the run is read before the history, so a write that lands between the two reads is either whole or absent in the answer. `N` must be an integer greater than zero (usage error otherwise). A run that wrote nothing in this table → `run_not_found`, exit 3, `run 7 wrote nothing to rnaseq_qc`. Run ids are not used as an order by themselves: two runs may start in one order and commit in the other. The approximate fields are found as with a timestamp.
 
 ### query, export
 

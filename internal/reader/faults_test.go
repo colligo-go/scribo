@@ -17,6 +17,28 @@ import (
 
 func ignore(exitcode.Warning) {}
 
+type interleaved struct {
+	db.Backend
+	write func()
+}
+
+func (b *interleaved) afterTheFirstRead() {
+	if b.write != nil {
+		b.write()
+		b.write = nil
+	}
+}
+
+func (b *interleaved) HistoryOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
+	defer b.afterTheFirstRead()
+	return b.Backend.HistoryOf(ctx, table, recordKey, field)
+}
+
+func (b *interleaved) LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error) {
+	defer b.afterTheFirstRead()
+	return b.Backend.LastRowOfRun(ctx, table, runID)
+}
+
 func readable(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "study.db")
@@ -34,16 +56,21 @@ func readable(t *testing.T) string {
 		}
 	}
 	for _, value := range []string{"1", "2"} {
-		err := writer.Upsert(context.Background(), sqlite.New(), writer.Request{
-			DB: path, Table: "rnaseq_qc",
-			Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
-			Values: db.Values{"reads": {Raw: value}},
-		}, ignore)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeReads(t, path, value)
 	}
 	return path
+}
+
+func writeReads(t *testing.T, path, value string) {
+	t.Helper()
+	err := writer.Upsert(context.Background(), sqlite.New(), writer.Request{
+		DB: path, Table: "rnaseq_qc",
+		Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
+		Values: db.Values{"reads": {Raw: value}},
+	}, ignore)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func sweepReads(t *testing.T, read func(backend db.Backend) (int, error)) {
@@ -97,5 +124,28 @@ func TestEveryBackendFailureOfALogIsReturned(t *testing.T) {
 				return len(result.Rows) + len(result.State), err
 			})
 		})
+	}
+}
+
+func TestLogAtRunIsNotMixedWithAWriteThatLandsMidway(t *testing.T) {
+	for run, want := range map[int64]string{2: "2", 3: "run_not_found"} {
+		path := readable(t)
+		backend := &interleaved{Backend: sqlite.New(), write: func() { writeReads(t, path, "3") }}
+
+		result, err := Log(context.Background(), backend, LogRequest{
+			DB: path, Table: "rnaseq_qc", Key: db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}}, AtRun: run,
+		}, ignore)
+
+		if backend.write != nil {
+			t.Fatal("the write never landed between the two reads")
+		}
+		got := result.State["reads"].Raw
+		var domain *exitcode.Error
+		if errors.As(err, &domain) {
+			got = domain.Code
+		}
+		if got != want {
+			t.Errorf("--at run:%d with run 3 written midway: %s, want %s", run, got, want)
+		}
 	}
 }

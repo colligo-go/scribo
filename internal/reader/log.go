@@ -70,6 +70,14 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 		return LogResult{}, err
 	}
 
+	var lastOfRun int64
+	wroteHere := true
+	if req.AtRun > 0 {
+		lastOfRun, wroteHere, err = backend.LastRowOfRun(ctx, req.Table, req.AtRun)
+		if err != nil {
+			return LogResult{}, err
+		}
+	}
 	rows, err := backend.HistoryOf(ctx, req.Table, recordKey, req.Field)
 	if err != nil {
 		return LogResult{}, err
@@ -87,16 +95,11 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 
 	result := LogResult{Rows: rows}
 	switch {
+	case !wroteHere:
+		return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
+			fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
 	case req.AtRun > 0:
-		last, found, err := backend.LastRowOfRun(ctx, req.Table, req.AtRun)
-		if err != nil {
-			return LogResult{}, err
-		}
-		if !found {
-			return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
-				fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
-		}
-		result.State, result.Approximate = history.StateAt(rows, history.Cutoff{ChangedAt: last.ChangedAt, ID: last.ID})
+		result.State, result.Approximate = history.StateAt(rows, history.AtRow(lastOfRun))
 	case req.At != "":
 		result.State, result.Approximate = history.StateAt(rows, history.AtMoment(req.At))
 	}

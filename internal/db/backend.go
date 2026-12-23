@@ -189,11 +189,11 @@ type Backend interface {
 	// row is absent from the map.
 	Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
 
-	// LastRowOfRun returns the last history row, in (changed_at, id) order,
-	// that run runID wrote to {table}_history, whatever the record. The
-	// boolean is false when the run wrote nothing there, or the table has no
-	// history yet.
-	LastRowOfRun(ctx context.Context, table string, runID int64) (HistoryRow, bool, error)
+	// LastRowOfRun returns the greatest id that run runID wrote to
+	// {table}_history, whatever the record. Ids follow the order of the
+	// commits. The boolean is false when the run wrote nothing there, or
+	// the table has no history yet.
+	LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
 
 	// BeginRun records the start of an execution in tool_runs and returns
 	// its id. The row is committed at once, so it survives a failed write.
