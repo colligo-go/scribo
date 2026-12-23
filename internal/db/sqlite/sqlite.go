@@ -47,12 +47,12 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	b.fs = info
 	b.journalMode = "wal"
 	b.warnings = nil
-	if info.Network {
+	if !info.Local {
 		b.journalMode = "delete"
 		b.warnings = append(b.warnings, exitcode.Warning{
 			Code:    exitcode.CodeNetworkFilesystem,
-			Message: fmt.Sprintf("database on %s: journal mode DELETE instead of WAL", info.Name),
-			Context: "WAL on a network filesystem corrupts in silence; concurrent writers should spool and use upsert --batch (SPEC §13)",
+			Message: fmt.Sprintf("database on %s, not a filesystem known to be local: journal mode DELETE instead of WAL", info.Name),
+			Context: "WAL corrupts a database that two machines open; if many jobs write at once, give them a longer --busy-timeout",
 		})
 	}
 

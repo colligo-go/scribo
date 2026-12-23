@@ -9,7 +9,7 @@ Contract version: **3**.
 No version has changed a table yet, so a database written under an older one needs no migration.
 
 - **Version 2** lists in §3 every column of `files` that Scribo reads (the sample, the status and the verification baseline, besides the root and the path) and says in §6 how a file root maps to the status of the rows that hold it. A tool of version 1 that does not read `files.status` misses the invalidations of §6.
-- **Version 3** lists in §3 every table Colligo creates, the columns Scribo reads to know a suppressed run and to pair FASTQs, and the accession as the name of a sample in a result; and says which edges of `result_inputs` are current and how a result used as an input is written down (§3), so that §6 can say when a result stops being stale and when a change in one result reaches the ones built on it. Nothing had been written to `result_inputs` before this version.
+- **Version 3** names the local filesystems of §2 instead of the network ones; lists in §3 every table Colligo creates, the columns Scribo reads to know a suppressed run and to pair FASTQs, and the accession as the name of a sample in a result; and says which edges of `result_inputs` are current and how a result used as an input is written down (§3), so that §6 can say when a result stops being stale and when a change in one result reaches the ones built on it. Nothing had been written to `result_inputs` before this version.
 
 ---
 
@@ -30,12 +30,20 @@ Rules:
 
 Identical in both tools, each implementing it in its own code.
 
-1. `statfs` on the database directory. Network type (`nfs`, `nfs4`, `cifs`, `smb2`, `lustre`, `gpfs`, `fuse.*`, `afs`, `9p`) → journal mode `DELETE`, with a warning on stderr. Local → `WAL`. An explicit override is recorded in `tool_runs`.
+1. `statfs` on the database directory. A local filesystem → journal mode `WAL`. Any other → `DELETE`, with a warning on stderr. An explicit override is recorded in `tool_runs`. Local is what this table lists, and nothing else:
+
+   | System | Told by | Local |
+   | --- | --- | --- |
+   | Linux | `f_type` | ext2, ext3 and ext4 `0xEF53`, xfs `0x58465342`, btrfs `0x9123683E`, zfs `0x2FC12FC1`, f2fs `0xF2F52010`, bcachefs `0xCA451A4E`, tmpfs `0x01021994`, overlay `0x794C7630` |
+   | macOS | `f_fstypename` | `apfs`, `hfs` |
+
 2. PRAGMAs in the DSN, applied to every connection: `foreign_keys(1)`, `journal_mode(<resolved>)`, `synchronous(NORMAL)`, `busy_timeout(<value>)`, and `_txlock=immediate`.
 3. Read back on each new connection. Divergence → `pragma_ineffective`.
 4. Check of the contract tables (§1).
 
-Neither tool opens a shared database in `WAL` on a network filesystem. WAL requires shared memory between processes on the same host; on NFS it is silent corruption.
+Neither tool opens a shared database in `WAL` on a filesystem that is not in the table. WAL requires shared memory between processes on the same host; on NFS it is silent corruption. The table names what is local, and not what is a network, because the two mistakes do not cost the same: `DELETE` on a local filesystem is only slower, and no list of network filesystems (NFS, SMB, Lustre, GPFS, CephFS, BeeGFS, most of FUSE, 9P) is ever complete.
+
+On a local filesystem a command that only reads may leave the journal mode as it finds it. Both modes are safe there, and changing the mode writes to the file, which a study archived as read-only does not allow.
 
 ---
 

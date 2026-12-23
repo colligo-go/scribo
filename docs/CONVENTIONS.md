@@ -34,7 +34,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **Opening per `CONTRACT.md` §2.** PRAGMAs in the DSN, applied to every connection, with `_txlock=immediate`; read back; journal mode resolved by the filesystem; contract tables checked.
 
-**Journal mode is detected, not assumed.** A network filesystem never opens in WAL. See SPEC §3.
+**Journal mode is detected, not assumed.** Only a filesystem on the list of `CONTRACT.md` §2 opens in WAL. See SPEC §3.
 
 **Scribo creates only the contract tables it owns and `{table}_history`.** The data table is never created nor structurally altered. `schema` generates DDL to stdout; it does not execute.
 

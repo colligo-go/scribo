@@ -66,7 +66,9 @@ Decision: validation of table, columns and coercion outside the transaction. `Se
 
 ### Journal mode depends on the filesystem, and is detected
 
-In HPC, shared scratch is almost always NFS, Lustre or GPFS, and WAL on a network filesystem is silent corruption. `statfs` on opening: local → WAL; network → DELETE with a warning. The rule holds the same in Colligo, per `CONTRACT.md` §2 — a shared database protected by one tool and corrupted by the other is not protected.
+In HPC, shared scratch is almost always NFS, Lustre or GPFS, and WAL on a network filesystem is silent corruption. `statfs` on opening: local → WAL; anything else → DELETE with a warning. The rule holds the same in Colligo, per `CONTRACT.md` §2 — a shared database protected by one tool and corrupted by the other is not protected.
+
+The list names the local filesystems. It used to name the network ones, and CephFS and BeeGFS were not on it, so a database there opened in WAL without a word. A list of what is dangerous is wrong on the day something new appears; a list of what is safe is only slower.
 
 ### Spool: the value is the atomic merge with history
 

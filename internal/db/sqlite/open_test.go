@@ -14,9 +14,9 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
-func localFS(string) (FSInfo, error) { return FSInfo{Name: "ext4"}, nil }
+func localFS(string) (FSInfo, error) { return FSInfo{Name: "ext4", Local: true}, nil }
 
-func networkFS(string) (FSInfo, error) { return FSInfo{Name: "nfs4", Network: true}, nil }
+func networkFS(string) (FSInfo, error) { return FSInfo{Name: "nfs"}, nil }
 
 func newDatabaseFile(t *testing.T) string {
 	t.Helper()
@@ -105,8 +105,8 @@ func TestOpenNetworkFilesystemUsesDelete(t *testing.T) {
 	if len(warnings) != 1 {
 		t.Fatalf("Warnings() = %v, want exactly one", warnings)
 	}
-	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message, "nfs4") {
-		t.Errorf("warning = %+v, want code network_filesystem naming nfs4", warnings[0])
+	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message, "nfs") {
+		t.Errorf("warning = %+v, want code network_filesystem naming nfs", warnings[0])
 	}
 }
 
