@@ -98,7 +98,7 @@ type Backend interface {
     EndRun(ctx context.Context, runID int64, exitCode int) error
 
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
-    ResolveSample(ctx context.Context, ref string) (Sample, error)
+    ResolveSample(ctx context.Context, ref string) (string, error)
     FileRoot(ctx context.Context, path string) (string, bool, error)
     InputFacts(ctx context.Context, roots []string) (InputFacts, error)
     InvalidatedNodes(ctx context.Context) ([]Node, error)
@@ -216,14 +216,6 @@ type RunMeta struct {
     ConfigHash  string
 }
 
-type Sample struct {
-    ID           string
-    Accession    string
-    ExperimentID string
-    Role         string
-    Replicate    string
-}
-
 type InputEdge struct {
     RunID       int64
     ResultTable string
@@ -296,7 +288,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 Then:
 
 1. Read `study_meta` if it exists. A `restricted` classification turns on the regime of §11.
-2. `ColligoPresent`: `samples`, `files` and `facts` exist with the contract's schema. Result cached per process; features that depend on Colligo consult this value and report unavailability instead of failing silently.
+2. A Colligo study is present when `samples`, `files` and `facts` all exist: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first feature that depends on Colligo, which reports unavailability instead of failing silently.
 
 ---
 
@@ -544,27 +536,26 @@ A missing column or table gets a suggestion, compared without regard to case: `d
 ### upsert
 
 ```
-scribo upsert --db DB --table T [--key K=V]... [--sample S] [FIELD=VALUE]... [--null FIELD]... [--input PATH]... [--input-result T:K]... [--input-field F]
+scribo upsert --db DB --table T {--key K=V | --sample S}... [FIELD=VALUE]... [--null FIELD]... [--input PATH]... [--input-result T:K]... [--input-field F]
 scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-as-null]
 ```
-
-Flags of Slice 1:
 
 ```
 --db           path of the database file, which must already exist   required
 --table        name of the data table, which must already exist      required
---key          FIELD=VALUE naming the record; repeat for a composite key   required
+--key          FIELD=VALUE naming the record; repeat for a composite key   required, or --sample
+--sample       accession or id of a sample of the Colligo study; gives the key field sample
 --null         FIELD to set to a real NULL; repeatable
 --insert-only  key_already_exists if the record exists
 --update-only  key_not_found if the record does not exist
 --busy-timeout milliseconds to wait for a lock; default 5000, must be positive
 ```
 
-`FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db`, `--table` or `--key`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
+`FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db` or `--table`; neither `--key` nor `--sample`; an empty `--sample`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key, `--key sample=S` with `--sample` included; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--sample`, `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--input`, `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
 
-`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3). `--insert-only`, `--update-only`, `--dry-run`, `--progress`.
+`--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3), so naming a sample either way is one record. The match is exact: accessions differ by one digit, so there is no suggestion, only the number of samples and one accession as an example. A sample that is not there is `unknown_sample` (exit 3), and a database without a Colligo study is `colligo_required` (exit 2); neither writes anything.
 
 In `--batch`, the special columns `_sample` and `_input` (a `;`-separated list) play the role of the flags per line.
 

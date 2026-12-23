@@ -161,13 +161,14 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 			_, err := backend.SelectRows(ctx, "rnaseq_qc", nil, []string{"note"}, 0)
 			return err
 		},
-		"BeginTx":      func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
-		"HistoryOf":    func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
-		"RecordExists": func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
-		"Runs":         func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
-		"LastRowOfRun": func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
-		"BeginRun":     func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
-		"EndRun":       func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
+		"ResolveSample": func(ctx context.Context) error { _, err := backend.ResolveSample(ctx, "SRR0000001"); return err },
+		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
+		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
+		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"Runs":          func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
+		"LastRowOfRun":  func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
+		"BeginRun":      func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
+		"EndRun":        func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
 	}
 	methods := reflect.TypeFor[db.Backend]()
 	for i := range methods.NumMethod() {

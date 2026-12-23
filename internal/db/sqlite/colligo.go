@@ -1,0 +1,96 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/exitcode"
+)
+
+var colligoTables = []string{"samples", "files", "facts"}
+
+func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
+	if b.colligo != nil {
+		return *b.colligo, nil
+	}
+	created := map[string][]string{}
+	for _, table := range colligoTables {
+		columns, err := columnNames(ctx, b.db, table)
+		if err != nil {
+			return false, err
+		}
+		if len(columns) > 0 {
+			created[table] = columns
+		}
+	}
+	present := len(created) == len(colligoTables)
+	for _, table := range colligoTables {
+		for _, name := range contract.ColligoColumns[table] {
+			if present && !slices.Contains(created[table], name) {
+				return false, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
+					fmt.Sprintf("Colligo's table %s has no column %s", table, name),
+					"the database was created by an incompatible version of Colligo")
+			}
+		}
+	}
+	b.colligo = &present
+	return present, nil
+}
+
+func columnNames(ctx context.Context, q querier, table string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, "SELECT name FROM pragma_table_info(?)", table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error) {
+	if err := b.guard(); err != nil {
+		return "", err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil {
+		return "", translate(err)
+	}
+	if !present {
+		return "", exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
+			fmt.Sprintf("sample %q cannot be looked up: the database has no Colligo study (tables samples, files and facts)", ref),
+			"without one, name the record by its key")
+	}
+	var accession string
+	err = b.db.QueryRowContext(ctx,
+		"SELECT accession FROM samples WHERE accession = ?1 OR id = ?1 ORDER BY accession <> ?1 LIMIT 1", ref).Scan(&accession)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", b.unknownSample(ctx, ref)
+	}
+	return accession, translate(err)
+}
+
+func (b *Backend) unknownSample(ctx context.Context, ref string) error {
+	var samples int
+	var example sql.NullString
+	err := b.db.QueryRowContext(ctx, "SELECT count(DISTINCT accession), min(accession) FROM samples").Scan(&samples, &example)
+	if err != nil {
+		return translate(err)
+	}
+	known := fmt.Sprintf("samples in the study: %d", samples)
+	if example.Valid {
+		known += ", such as " + example.String
+	}
+	return exitcode.New(exitcode.Data, exitcode.CodeUnknownSample,
+		fmt.Sprintf("no sample of the Colligo study has the accession or the id %q", ref), known)
+}

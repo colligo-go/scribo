@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ type Request struct {
 	DB          string
 	Table       string
 	Key         db.Key
+	SampleField string
 	Values      db.Values
 	Mode        db.WriteMode
 	BusyTimeout int
@@ -34,6 +36,7 @@ type Record struct {
 type Batch struct {
 	DB          string
 	Table       string
+	SampleField string
 	Records     []Record
 	Mode        db.WriteMode
 	BusyTimeout int
@@ -69,6 +72,7 @@ func (r Request) batch() Batch {
 	return Batch{
 		DB:          r.DB,
 		Table:       r.Table,
+		SampleField: r.SampleField,
 		Records:     []Record{{Key: r.Key, Values: r.Values}},
 		Mode:        r.Mode,
 		BusyTimeout: r.BusyTimeout,
@@ -112,6 +116,14 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch) (plan, error)
 	for i, record := range batch.Records {
 		if err := validate.Key(batch.Table, uniqueKeys, record.Key); err != nil {
 			return plan{}, err
+		}
+		if batch.SampleField != "" {
+			accession, err := backend.ResolveSample(ctx, record.Key[batch.SampleField].Raw)
+			if err != nil {
+				return plan{}, inRecord(record, "", err)
+			}
+			record.Key = maps.Clone(record.Key)
+			record.Key[batch.SampleField] = db.Value{Raw: accession}
 		}
 		canonicalKey, err := validate.CanonicalKey(byName, record.Key)
 		if err != nil {

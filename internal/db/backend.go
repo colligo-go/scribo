@@ -178,6 +178,12 @@ type Backend interface {
 	// outside any transaction and never feeds the history.
 	SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
 
+	// ResolveSample returns the accession of the sample that has ref as its
+	// accession or its id in Colligo's samples table. The accession is the
+	// name of a sample in a result; the id is a hash only Colligo uses. It
+	// is a colligo_required error when the database holds no Colligo study.
+	ResolveSample(ctx context.Context, ref string) (string, error)
+
 	// BeginTx opens a BEGIN IMMEDIATE transaction. While it is open every
 	// other Backend method returns an internal error: the pool holds one
 	// connection and the call would wait for ever.

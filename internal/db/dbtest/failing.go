@@ -83,6 +83,13 @@ func (f *Failing) SelectRows(ctx context.Context, table string, where []db.Predi
 	return f.Backend.SelectRows(ctx, table, where, fields, limit)
 }
 
+func (f *Failing) ResolveSample(ctx context.Context, ref string) (string, error) {
+	if err := f.fail("ResolveSample"); err != nil {
+		return "", err
+	}
+	return f.Backend.ResolveSample(ctx, ref)
+}
+
 func (f *Failing) HistoryOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
 	if err := f.fail("HistoryOf"); err != nil {
 		return nil, err

@@ -59,3 +59,10 @@ var ColligoTables = []string{
 	"rnaseq_samples", "samples", "schema_migrations", "singlecell_samples", "sources", "study_meta",
 	"tabular_samples",
 }
+
+var ColligoColumns = map[string][]string{
+	"samples": {"id", "accession", "experiment_id", "role", "replicate", "source_status"},
+	"files": {"blake3_root", "path", "sample_id", "format", "pair_id", "status",
+		"verified_size", "verified_mtime", "verified_inode"},
+	"facts": {"root", "kind", "extractor_version", "value", "extracted_at"},
+}
