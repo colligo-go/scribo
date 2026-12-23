@@ -1,0 +1,23 @@
+# Colligo study
+
+A study made by Colligo's own code, for the tests of everything Scribo reads from it (`CONTRACT.md` §3). It comes as SQL, because `*.db` is ignored by git, with the FASTQs it holds.
+
+- `study.sql`: `PRJEB0001` after a fetch and a verify. `SRR0000001` is a pair of 40 reads each (2000 bases each), `SRR0000002` has 30 reads (2100 bases) and `SRR0000003` has 20 (1200 bases).
+- `replaced.sql`: the same study after the source replaced the FASTQ of `SRR0000002` by one with 31 reads (2170 bases). The old row is `superseded` and the new file sits in a directory of its own.
+- `ena/`: the files, at the `path` each row of `files` gives them.
+
+The rows hold the modification time and the inode the files had when they were made, and git keeps neither. The test helper gives each file its recorded time and writes the inode of the copy to the row, as a verify by Colligo on this machine would.
+
+The runs, the reads and the source are made up: Colligo downloads them from the fake ENA server of its own tests, so no request leaves the machine.
+
+To regenerate it, from the root of this repository, with a Colligo checkout, `sqlite3` and `unshare` (util-linux) on the PATH:
+
+```
+testdata/colligo/regenerate.sh ../Colligo
+```
+
+The script copies the `HEAD` of that checkout to a temporary directory, adds `generate_test.go` to its `fetch` package and runs it, so the checkout is left as it was. It runs in a user and UTS namespace whose hostname is `contract-fixture`, so the `host` column holds no real machine name.
+
+Regenerate it when Colligo changes how it writes one of the columns Scribo reads, and whenever `CONTRACT.md` changes version.
+
+Last regenerated on 2026-12-23 from Colligo commit `0b322c1`.
