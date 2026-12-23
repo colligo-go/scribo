@@ -1,6 +1,6 @@
 module github.com/colligo-go/scribo
 
-go 1.26.3
+go 1.26.12
 
 require (
 	github.com/spf13/cobra v1.10.2
