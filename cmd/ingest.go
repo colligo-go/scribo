@@ -35,6 +35,7 @@ func newIngestCommand(options *globalOptions) *cobra.Command {
 
 func newIngestMultiQCCommand(options *globalOptions) *cobra.Command {
 	var module string
+	var chosenRules writer.Rules
 
 	command := &cobra.Command{
 		Use:   "multiqc --db DB --table T FILE [--module NAME]",
@@ -50,7 +51,10 @@ plus tool_version when the report records it. Read the table from
 scribo schema: every metric of the report must be a column of the table,
 and the table must have UNIQUE ("sample"). Columns of the table that the
 report does not have, and samples of the table that it does not list, are
-left as they are. Nothing is printed on success; warnings go to stderr.`,
+left as they are. Nothing is printed on success; warnings go to stderr.
+
+The rules of scribo.rules.toml are checked on every sample; one value that
+breaks a rule refuses the whole report, and every such value is named.`,
 		Example: ingestMultiQCExamples,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -59,6 +63,9 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 			}
 			if command.Flags().Changed("module") && module == "" {
 				return usageFor("ingest multiqc", "--module needs a module name")
+			}
+			if err := requireRulesPath(command, "ingest multiqc", chosenRules); err != nil {
+				return err
 			}
 			report, err := readReport(args[0])
 			if err != nil {
@@ -75,6 +82,7 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 				DB:          options.db,
 				Table:       options.table,
 				Records:     ingestRecords(table, module != ""),
+				Rules:       chosenRules,
 				Mode:        db.ModeUpsert,
 				BusyTimeout: options.busyTimeout,
 				ArgvShape:   argvShape(command, args),
@@ -101,6 +109,7 @@ left as they are. Nothing is printed on success; warnings go to stderr.`,
 		},
 	}
 	command.Flags().StringVar(&module, "module", "", "MultiQC module whose per-sample data is written, such as fastp")
+	addRulesFlags(command, &chosenRules)
 	return command
 }
 

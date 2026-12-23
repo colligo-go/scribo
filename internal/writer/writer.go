@@ -12,6 +12,7 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
+	"github.com/colligo-go/scribo/internal/rules"
 	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
@@ -23,6 +24,7 @@ type Request struct {
 	SampleField string
 	Values      db.Values
 	Inputs      []Input
+	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
 	ArgvShape   string
@@ -40,6 +42,7 @@ type Batch struct {
 	Table       string
 	SampleField string
 	Records     []Record
+	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
 	ArgvShape   string
@@ -54,6 +57,7 @@ type Change struct {
 type plan struct {
 	columns map[string]db.Column
 	records []recordPlan
+	rules   rulesPlan
 }
 
 type recordPlan struct {
@@ -61,6 +65,8 @@ type recordPlan struct {
 	key       db.Key
 	recordKey string
 	inputs    []inputPlan
+	fastqs    []inputPlan
+	reads     rules.Inputs
 }
 
 func Upsert(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) error {
@@ -77,6 +83,7 @@ func (r Request) batch() Batch {
 		Table:       r.Table,
 		SampleField: r.SampleField,
 		Records:     []Record{{Key: r.Key, Values: r.Values, Inputs: r.Inputs}},
+		Rules:       r.Rules,
 		Mode:        r.Mode,
 		BusyTimeout: r.BusyTimeout,
 		ArgvShape:   r.ArgvShape,
@@ -143,7 +150,13 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 		}
 		p.records[i] = recordPlan{Record: record, key: canonicalKey, recordKey: recordKey}
 	}
+	if p.rules, err = planRules(ctx, backend, batch, byName, warn); err != nil {
+		return plan{}, err
+	}
 	if err := planInputs(ctx, backend, batch, p.records, warn); err != nil {
+		return plan{}, err
+	}
+	if err := p.rules.planReads(ctx, backend, p.records); err != nil {
 		return plan{}, err
 	}
 	return p, nil
@@ -170,14 +183,20 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 		return err
 	}
 
-	runID, err := backend.BeginRun(ctx, run.Meta(batch.ArgvShape, ""))
+	meta := run.Meta(batch.ArgvShape, "")
+	meta.ConfigHash = p.rules.hash
+	runID, err := backend.BeginRun(ctx, meta)
 	if err != nil {
 		return err
 	}
-	writeErr := run.Interrupted(ctx, write(ctx, backend, batch, p, runID, warn))
+	var checked verdict
+	writeErr := run.Interrupted(ctx, write(ctx, backend, batch, p, runID, &checked, warn))
 	endCtx, cancel := run.EndContext(ctx)
 	defer cancel()
 	if writeErr != nil {
+		if checked.refused {
+			recordSignals(endCtx, backend, batch.Table, runID, checked, warn)
+		}
 		if endErr := backend.EndRun(endCtx, runID, statusOf(writeErr)); endErr != nil {
 			warn(exitcode.Warning{
 				Code:    exitcode.CodeInternal,
@@ -228,6 +247,13 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	if err != nil {
 		return nil, err
 	}
+	var checked verdict
+	if err := checked.evaluate(ctx, tx, req.Table, p.rules, record); err != nil {
+		return nil, err
+	}
+	if err := checked.conclude(p.rules.require, warn); err != nil {
+		return nil, err
+	}
 	if err := tx.Rollback(); err != nil {
 		return nil, err
 	}
@@ -249,7 +275,7 @@ type reconciledRecord struct {
 	deleted bool
 }
 
-func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID int64, warn func(exitcode.Warning)) error {
+func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID int64, checked *verdict, warn func(exitcode.Warning)) error {
 	tx, err := backend.BeginTx(ctx)
 	if err != nil {
 		return err
@@ -271,6 +297,12 @@ func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID i
 		if len(reconciled) > 0 {
 			found = append(found, reconciledRecord{table: batch.Table, record: record, changes: reconciled, deleted: deleted})
 		}
+		if err := checked.evaluate(ctx, tx, batch.Table, p.rules, record); err != nil {
+			return inRecord(record.Record, "", err)
+		}
+	}
+	if err := checked.conclude(p.rules.require, warn); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err

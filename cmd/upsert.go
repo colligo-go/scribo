@@ -45,6 +45,7 @@ type upsertFlags struct {
 	keys, nulls            []string
 	sample                 string
 	inputs                 []declaration
+	rules                  writer.Rules
 	insertOnly, updateOnly bool
 }
 
@@ -74,6 +75,10 @@ only. They replace the inputs those fields had, and a write without them
 leaves the inputs as they are. A file Colligo verified and that has not
 changed is not read again; any other is read whole, with a warning.
 
+The rules of scribo.rules.toml are checked on the record as it would be left.
+A value that breaks one, such as more reads mapped than the FASTQs hold,
+refuses the whole write, and its inputs are marked suspect for Colligo.
+
 --dry-run does everything up to the write inside a transaction that is
 rolled back, and prints the changes the write would record, one per line:
 first the changes found made outside Scribo (source reconciled), then its
@@ -87,6 +92,9 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 					return usageFor("upsert", "--sample needs an accession or an id")
 				}
 				flags.keys = append(flags.keys, schema.SampleColumn+"="+flags.sample)
+			}
+			if err := requireRulesPath(command, "upsert", flags.rules); err != nil {
+				return err
 			}
 			request, err := parseUpsert(options, flags, args)
 			if err != nil {
@@ -117,6 +125,7 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 	command.Flags().Var(declarationFlag{"input", &flags.inputs}, "input", "file the values were made from; repeatable")
 	command.Flags().Var(declarationFlag{"input-result", &flags.inputs}, "input-result", "TABLE:FIELD=VALUE, a record the values were made from; repeatable")
 	command.Flags().Var(declarationFlag{"input-field", &flags.inputs}, "input-field", "FIELD the inputs after this flag belong to, instead of every field; repeatable")
+	addRulesFlags(command, &flags.rules)
 	command.Flags().BoolVar(&flags.insertOnly, "insert-only", false, "fail with key_already_exists if the record exists")
 	command.Flags().BoolVar(&flags.updateOnly, "update-only", false, "fail with key_not_found if the record does not exist")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "print the changes the write would record, and write nothing")
@@ -184,6 +193,7 @@ func parseUpsert(options *globalOptions, flags upsertFlags, args []string) (writ
 		SampleField: sampleField,
 		Values:      values,
 		Inputs:      inputs,
+		Rules:       flags.rules,
 		Mode:        mode,
 		BusyTimeout: options.busyTimeout,
 	}, nil

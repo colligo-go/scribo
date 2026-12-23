@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -53,4 +54,21 @@ func (t *Tx) LastHistoryID(ctx context.Context, table, recordKey string) (int64,
 	err = t.tx.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT ifnull(max(id), 0) FROM %s WHERE record_key = ?", quoteIdent(historyTableName(table))), recordKey).Scan(&id)
 	return id, translate(err)
+}
+
+func (b *Backend) RecordSignals(ctx context.Context, runID int64, signals []db.Signal) error {
+	if err := b.guard(); err != nil {
+		return err
+	}
+	return translate(b.inTx(ctx, func(tx *sql.Tx) error {
+		for _, signal := range signals {
+			_, err := tx.ExecContext(ctx,
+				"INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+				runID, signal.Root, signal.Signal, signal.Source, signal.Detail, now())
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 }

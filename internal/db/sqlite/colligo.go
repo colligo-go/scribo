@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -121,4 +122,47 @@ func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error
 		file.Verified = &db.Baseline{Size: size.Int64, ModTime: modTime.String, Inode: inode.Int64}
 	}
 	return file, true, nil
+}
+
+func (b *Backend) FastqReads(ctx context.Context, roots []string) (map[string]db.Reads, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil || !present {
+		return nil, translate(err)
+	}
+	known := map[string]db.Reads{}
+	for _, root := range roots {
+		reads, isFastq, err := b.fastqReads(ctx, root)
+		if err != nil {
+			return nil, translate(err)
+		}
+		if isFastq {
+			known[root] = reads
+		}
+	}
+	return known, nil
+}
+
+func (b *Backend) fastqReads(ctx context.Context, root string) (db.Reads, bool, error) {
+	var fact []byte
+	err := b.db.QueryRowContext(ctx, `SELECT value FROM facts
+		WHERE root = ? AND kind = 'records' AND extractor_version LIKE 'fastq-%'
+		ORDER BY extracted_at DESC, extractor_version DESC LIMIT 1`, root).Scan(&fact)
+	if errors.Is(err, sql.ErrNoRows) {
+		var isFastq bool
+		err := b.db.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM files WHERE blake3_root = ? AND format = 'fastq')", root).Scan(&isFastq)
+		return db.Reads{}, isFastq, err
+	}
+	if err != nil {
+		return db.Reads{}, false, err
+	}
+	var records struct{ Records, Bases *int64 }
+	if err := json.Unmarshal(fact, &records); err != nil || records.Records == nil || records.Bases == nil {
+		return db.Reads{}, false, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
+			fmt.Sprintf("the records fact of %s is not the one of CONTRACT.md §3", root), "")
+	}
+	return db.Reads{Counted: true, Reads: *records.Records, Bases: *records.Bases}, true, nil
 }

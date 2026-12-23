@@ -26,6 +26,7 @@ type Result struct {
 
 type inputPlan struct {
 	field   string
+	path    string
 	root    string
 	table   string
 	columns map[string]db.Column
@@ -64,7 +65,7 @@ func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []
 					})
 				}
 			}
-			record.inputs = append(record.inputs, inputPlan{field: input.Field, root: file.Root})
+			record.inputs = append(record.inputs, inputPlan{field: input.Field, path: input.Path, root: file.Root})
 		}
 	}
 	return nil

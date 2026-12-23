@@ -100,7 +100,8 @@ type Backend interface {
     SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
     ResolveSample(ctx context.Context, ref string) (string, error)
     FileAt(ctx context.Context, path string) (File, bool, error)
-    InputFacts(ctx context.Context, roots []string) (InputFacts, error)
+    FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
+    RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedNodes(ctx context.Context) ([]Node, error)
     Edges(ctx context.Context) ([]Edge, error)
     HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
@@ -120,7 +121,6 @@ type Tx interface {
     CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
     AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
     LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
-    AppendSignals(ctx context.Context, signals []Signal) error
     Commit() error
     Rollback() error
 }
@@ -250,19 +250,19 @@ type Baseline struct {
     Inode   int64
 }
 
-type InputFacts struct {
-    Reads int64
-    Bases int64
-    Known []string
-    Missing []string
+type Reads struct {
+    Counted bool
+    Reads   int64
+    Bases   int64
 }
 
+const SignalSuspect = "suspect"
+
 type Signal struct {
-    RunID     int64
-    InputRoot string
-    Kind      string
-    Source    string
-    Detail    string
+    Root   string
+    Signal string
+    Source string
+    Detail string
 }
 
 type Node struct {
@@ -395,15 +395,15 @@ Validation outside the transaction. State and write inside.
     and that the key is a unique key (§4)             otherwise → exit 2, key_mismatch or no_unique_key
 5.  coerce values according to affinity              failure → exit 3, invalid_value
 6.  resolve --sample, if any                         failure → exit 3, unknown_sample
-7.  resolve --input into roots                       failure → exit 4, input_not_found
-8.  load scribo.rules.toml, if any                   failure → exit 4, invalid_rules
+7.  load scribo.rules.toml, if any                   failure → exit 4, invalid_rules
+8.  resolve --input into roots                       failure → exit 4, input_not_found
 9.  EnsureContractTables, EnsureHistoryTable         once per process, cached
 10. BeginRun                                         returns run_id
 11. BeginTx                                          BEGIN IMMEDIATE
 12. SelectRow and ProjectedRow                       current and projected state, inside the transaction
 13. reconcile divergence                             FieldChange with source=reconciled
-14. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
-15. Upsert                                           FieldChange of the fields that changed
+14. Upsert                                           FieldChange of the fields that changed
+15. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
 16. AppendHistory, CurrentInputs, AppendInputs       same run_id
 17. Commit
 18. EndRun                                           ended_at and exit_code
@@ -417,7 +417,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 `--batch` iterates the lines inside the same transaction. An error on any line → total ROLLBACK, message naming the line. `ingest multiqc` (§10) already writes this way, through `writer.UpsertMany`: steps 1–8 for every record, then one run and one transaction for all of them; a single `upsert` is `UpsertMany` with one record.
 
-`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. The inputs are checked and their roots computed as in a write, and the output does not show them. With rules (§8, Slice 3) it will also report the rules evaluated.
+`--dry-run` runs steps 1–8, skips 9 and 10, and runs 11–15 inside a transaction that ends in Rollback: it creates no contract table and no `{table}_history`, begins no run and appends no history, so it writes nothing at all, `tool_runs` included. It still takes the write lock, so the state it reads is the one a write would find. It prints the `FieldChange` it would record on stdout, the reconciled ones first and then its own, as a header `source  field  old_value  old_is_null  new_value  new_is_null` and one line per change with the escaping of `log`; no change → the header alone. `--format json` prints one object per line, `{"source":…,"field":…,"old":"x"|null,"new":"y"|null}`. It fails with the errors and exit codes of the write (`key_already_exists`, `invalid_value`…). The `history_reconciled` warning is not printed: the reconciliation is in the output, with `source` `reconciled`. The inputs are checked and their roots computed as in a write, and the output does not show them. The rules (§8) are evaluated as in a write, with the same errors and warnings, and no signal is stored.
 
 **Interruption.** `SIGINT` and `SIGTERM` (Ctrl-C, or the scheduler ending a job at its time limit) cancel the command's context. An open transaction rolls back, a run already begun is closed with `EndRun`, and the command exits 5 with `interrupted` (context: `the transaction was rolled back; nothing was written`). `EndRun` always runs on a context detached from the command's (`context.WithoutCancel`), since a cancelled context could not write the exit code. Without a signal it waits for the lock as long as every other step, `--busy-timeout`; a signal, before it or during it, leaves it 5 seconds. The wait for a lock held by another process (`--busy-timeout`) is cut short by the signal as well. A second signal ends the process at once; the database is still safe, since SQLite rolls back an unfinished transaction on the next open, and the run stays with `ended_at` NULL, which is how an interrupted run is recognised.
 
@@ -481,7 +481,9 @@ An `INTEGER` column never gets a suggestion it would refuse itself: a `%` or gro
 
 ## 8. Rules: input × result invariants
 
-File `scribo.rules.toml`, looked up next to the database or passed by `--rules`. Canonical hash stored in `tool_runs.config_hash`.
+File `scribo.rules.toml`, looked up next to the database as it is named (the directory of the link, when it is one) or passed by `--rules`. No file is no rule; a file given to `--rules` must exist (`file_not_found`, exit 4). `upsert` and `ingest` obey it alike.
+
+`tool_runs.config_hash` holds the BLAKE3 hash of what the rules say, and is NULL without a file: the JSON array, without spaces, of the `[table, check]` pairs, with each check in its canonical spelling, sorted and without repetition. A comment or another order of the same rules is the same hash.
 
 ```toml
 [[rule]]
@@ -497,13 +499,19 @@ table = "rnaseq_qc"
 check = "Alignment_Rate in [0, 100]"
 ```
 
-Vocabulary per `CONTRACT.md` §5. Evaluation over the record's state **after** the intended write, inside the transaction.
+The file is the part of TOML that this needs, read by Scribo itself: comments, `[[rule]]`, and `table` and `check` as strings on one line, in double quotes (with `\"` and `\\` as the only escapes) or in single quotes (nothing is an escape). Anything else is `invalid_rules` (exit 4) with the line: a rule that is ignored in silence is worse than no rule.
 
-- Rule satisfied → nothing.
-- Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved.
-- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5) → not evaluated; `rule_unavailable` warning on stderr, never treated as passed. `--require-rules` turns the warning into an error.
+Vocabulary per `CONTRACT.md` §5. A field name goes as it is, dots included (`STAR.uniquely_mapped`), unless it has a space, a comma, a bracket, `<`, `>`, `=` or a quote, reads as a number or starts with `input.`: then it goes in double quotes, with a quote inside doubled. Every column of a rule must exist and be numeric (§7), or the rule is `invalid_rules`; only the rules of the table being written are checked this far. A rule for a table that does not exist checks nothing, and when the name is close to one that does it is a `rule_unavailable` warning that suggests it.
 
-Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded.
+Evaluation over the record's state **after** the intended write, inside the transaction, of the rules that name a field of the write. Numbers are compared exactly, integers beyond 2^53 included.
+
+- Rule satisfied, or its first field NULL → nothing.
+- Rule violated → Rollback, `invariant_violated`, exit 3, message with the two numbers and the inputs involved. An import names every value that breaks a rule, not only the first.
+- An `input.*` rule on a write that declares no FASTQ, or one whose read count Colligo does not have (`CONTRACT.md` §5), or a rule whose other field is NULL or holds text → not evaluated; `rule_unavailable` warning on stderr with the records, once per rule and reason, never treated as passed. `--require-rules` turns the warning into an error (exit 3), and refuses a write when there is no rules file (`file_not_found`, exit 4) or no rule for its table.
+
+An input is a FASTQ when Colligo has a file with its root and the format `fastq`, or a `records` fact of its FASTQ extractor, or when its name ends in `.fastq` or `.fq`, compressed or not: a FASTQ that Colligo does not know must stop the sum, not be left out of it.
+
+Every violation also generates a `suspect` signal in `input_signals`, with `source = invariant:<rule>`, stored in a transaction of its own after the Rollback — the write of the result does not happen, but the fact that the input produced an impossible result is recorded. The signal goes to the FASTQs for an `input.*` rule and to every file of the write for the others; a write without files has nothing to mark. `detail` holds `field`, `limit`, `record_key`, `table` and `value`. A signal that cannot be stored is a warning beside the error.
 
 ---
 
@@ -576,6 +584,8 @@ scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-
 --input        file the values were made from (§9); repeatable
 --input-result TABLE:FIELD=VALUE, a record the values were made from (§9); repeatable
 --input-field  FIELD the inputs after this flag belong to, instead of every field; repeatable
+--rules        file of rules (§8); default scribo.rules.toml next to the database, when it exists
+--require-rules  fail when there is no rule for the table or a rule cannot be checked (§8)
 --insert-only  key_already_exists if the record exists
 --update-only  key_not_found if the record does not exist
 --busy-timeout milliseconds to wait for a lock; default 5000, must be positive

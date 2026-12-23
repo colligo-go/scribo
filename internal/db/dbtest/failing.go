@@ -97,6 +97,20 @@ func (f *Failing) FileAt(ctx context.Context, path string) (db.File, bool, error
 	return f.Backend.FileAt(ctx, path)
 }
 
+func (f *Failing) FastqReads(ctx context.Context, roots []string) (map[string]db.Reads, error) {
+	if err := f.fail("FastqReads"); err != nil {
+		return nil, err
+	}
+	return f.Backend.FastqReads(ctx, roots)
+}
+
+func (f *Failing) RecordSignals(ctx context.Context, runID int64, signals []db.Signal) error {
+	if err := f.fail("RecordSignals"); err != nil {
+		return err
+	}
+	return f.Backend.RecordSignals(ctx, runID, signals)
+}
+
 func (f *Failing) HistoryOf(ctx context.Context, table, recordKey, field string) ([]db.HistoryRow, error) {
 	if err := f.fail("HistoryOf"); err != nil {
 		return nil, err

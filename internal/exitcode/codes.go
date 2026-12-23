@@ -56,7 +56,7 @@ var Codes = []CodeInfo{
 	{CodeInternal, System, "an error Scribo did not classify: a bug to report"},
 	{CodeIOError, System, "a database error with no more specific code"},
 	{CodeInterrupted, System, "a signal ended the command; nothing was written"},
-	{CodeRuleUnavailable, WarningStatus, "a rule needs an input outside Colligo's custody; not evaluated"},
+	{CodeRuleUnavailable, WarningStatus, "a rule could not be checked; with --require-rules, an error with exit 3"},
 	{CodeNetworkFilesystem, WarningStatus, "the database is not on a filesystem known to be local; journal mode DELETE"},
 	{CodeHistoryReconciled, WarningStatus, "a change made outside Scribo was found and recorded"},
 	{CodeHistoryApproximate, WarningStatus, "the state at that moment is approximate"},

@@ -90,3 +90,36 @@ func TestLastHistoryID(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordSignals(t *testing.T) {
+	ctx := context.Background()
+	backend := newQCBackend(t, qcDDL)
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := db.Signal{Root: "a", Signal: db.SignalSuspect, Source: "invariant:x <= y", Detail: "{}"}
+
+	if err := backend.RecordSignals(ctx, runID, []db.Signal{good, {Signal: "unknown"}}); err == nil {
+		t.Error("a signal outside the contract was stored")
+	}
+	var stored int
+	if err := backend.db.QueryRow("SELECT count(*) FROM input_signals").Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("%d signals after a failure (%v), want none", stored, err)
+	}
+	if err := backend.RecordSignals(ctx, runID, []db.Signal{good, {Root: "b", Signal: db.SignalSuspect}}); err != nil {
+		t.Fatal(err)
+	}
+	var run int64
+	var root, signal, source, detail, at string
+	if err := backend.db.QueryRow("SELECT run_id, input_root, signal, source, detail, created_at FROM input_signals ORDER BY id").
+		Scan(&run, &root, &signal, &source, &detail, &at); err != nil {
+		t.Fatal(err)
+	}
+	if got := (db.Signal{Root: root, Signal: signal, Source: source, Detail: detail}); got != good || run != runID || len(at) != len("2026-01-02T15:04:05.000Z") {
+		t.Errorf("stored %+v of run %d at %s", got, run, at)
+	}
+}

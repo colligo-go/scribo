@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -140,4 +142,44 @@ func TestFileAt(t *testing.T) {
 	changed := colligoBackend(t, "ALTER TABLE samples DROP COLUMN source_status")
 	_, _, err = changed.FileAt(ctx, mate)
 	requireCode(t, err, exitcode.Database, "contract_mismatch")
+}
+
+func TestFastqReads(t *testing.T) {
+	const (
+		mate   = "3709d7e9a7a83f42b63fa8e8c778f0a5979e68f9cf1aabb6176900d5d1d98e11"
+		second = "80d70188038ac8e31edd8ff7a93779045ddb5093832ed9220f0768ee6efa504d"
+		third  = "ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c"
+	)
+	fact := func(root, version, value, at string) string {
+		return fmt.Sprintf("INSERT INTO facts VALUES ('%s', 'records', '%s', CAST('%s' AS BLOB), '%s', 1)", root, version, value, at)
+	}
+	ctx := context.Background()
+	backend := colligoBackend(t,
+		fact(mate, "fastq-4", `{"records":1,"bases":2}`, "2020-01-01T00:00:00.000Z"),
+		fact(mate, "fastq-6", `{"records":41,"bases":2050}`, "2030-01-01T00:00:00.000Z"),
+		fact(mate, "bam-1", `{"records":7,"bases":7}`, "2031-01-01T00:00:00.000Z"),
+		fact("bam", "bam-1", `{"records":7,"bases":7}`, "2031-01-01T00:00:00.000Z"),
+		fact("gone", "fastq-5", `{"records":9,"bases":90}`, "2026-01-01T00:00:00.000Z"),
+		"DELETE FROM facts WHERE root = '"+third+"'")
+
+	got, err := backend.FastqReads(ctx, []string{mate, second, third, "bam", "gone", "unknown"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]db.Reads{
+		mate:   {Counted: true, Reads: 41, Bases: 2050},
+		second: {Counted: true, Reads: 30, Bases: 2100},
+		third:  {},
+		"gone": {Counted: true, Reads: 9, Bases: 90},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("FastqReads = %+v\nwant %+v", got, want)
+	}
+	if got, err := newQCBackend(t, qcDDL).FastqReads(ctx, []string{mate}); len(got) != 0 || err != nil {
+		t.Errorf("without Colligo = %v, %v", got, err)
+	}
+	for _, value := range []string{"[]", `{"records":1}`, `{"bases":1}`, `{"records":"1","bases":1}`} {
+		_, err := colligoBackend(t, fact("x", "fastq-5", value, "2026-01-01T00:00:00.000Z")).FastqReads(ctx, []string{"x"})
+		requireCode(t, err, exitcode.Database, "contract_mismatch")
+	}
 }

@@ -195,6 +195,55 @@ func TestEveryBackendFailureOfAWriteWithInputsWritesNothing(t *testing.T) {
 	})
 }
 
+func TestEveryBackendFailureOfARefusedWriteWritesNoResult(t *testing.T) {
+	directory := t.TempDir()
+	bam, checks := filepath.Join(directory, "a.bam"), filepath.Join(directory, "rules.toml")
+	for path, content := range map[string]string{bam: "abc", checks: "[[rule]]\ntable = 'rnaseq_qc'\ncheck = 'reads in [0, 10]'"} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := baseDatabase(t)
+	execute(t, base, "ALTER TABLE rnaseq_qc ADD COLUMN reads INTEGER")
+	before := state(t, base)
+	signalled := 0
+	for failAt := 1; ; failAt++ {
+		path := copyOf(t, base)
+		backend := &dbtest.Failing{Backend: sqlite.New(), FailAt: failAt}
+		var warnings []string
+
+		err := Upsert(context.Background(), backend, Request{
+			DB: path, Table: "rnaseq_qc", Rules: Rules{Path: checks},
+			Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
+			Values: db.Values{"reads": {Raw: "11"}},
+			Inputs: []Input{{Path: bam}},
+		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message) })
+
+		if err == nil {
+			t.Fatalf("call %d (%s): an impossible value was accepted", failAt, backend.Failed)
+		}
+		if got := state(t, path); got != before {
+			t.Errorf("call %d (%s) failed and the state changed:\nbefore %s\nafter  %s", failAt, backend.Failed, before, got)
+		}
+		signals := dump(t, path, "SELECT count(*) FROM input_signals")
+		var domain *exitcode.Error
+		refused := errors.As(err, &domain) && domain.Code == exitcode.CodeInvariantViolated
+		warned := strings.Contains(strings.Join(warnings, "|"), "could not be marked suspect")
+		if refused {
+			signalled++
+		}
+		if refused != (signals == "1\n" || warned) || warned != (backend.Failed == "RecordSignals") {
+			t.Errorf("call %d (%s): error %v, %s signals, warnings %q", failAt, backend.Failed, err, strings.TrimSpace(signals), warnings)
+		}
+		if !backend.Reached() {
+			if signalled < 2 {
+				t.Errorf("the value was refused in %d runs of the sweep", signalled)
+			}
+			return
+		}
+	}
+}
+
 func TestEveryBackendFailureOfADryRunIsReturned(t *testing.T) {
 	base := baseDatabase(t)
 	before := state(t, base)

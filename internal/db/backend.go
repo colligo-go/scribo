@@ -128,6 +128,26 @@ type Baseline struct {
 	Inode   int64
 }
 
+// Reads is what Colligo knows of the reads of a FASTQ. Counted is false when
+// it has no records fact for it, and then Reads and Bases say nothing.
+type Reads struct {
+	Counted bool
+	Reads   int64
+	Bases   int64
+}
+
+// Signal is something Scribo saw that casts doubt on an input, for Colligo
+// to read. Detail is canonical JSON with the numbers behind it.
+type Signal struct {
+	Root   string
+	Signal string
+	Source string
+	Detail string
+}
+
+// SignalSuspect says that an input gave an impossible result.
+const SignalSuspect = "suspect"
+
 // Tx is one BEGIN IMMEDIATE transaction. It does not embed Backend: SQLite
 // has no nested transactions, and the narrow interface makes a call to the
 // Backend from inside a Tx impossible to write. Reads of the current state
@@ -244,6 +264,17 @@ type Backend interface {
 	// the directory of the database, with "/" as the separator. The boolean
 	// is false when there is none, or no Colligo study at all.
 	FileAt(ctx context.Context, path string) (File, bool, error)
+
+	// FastqReads returns the reads of every root that Colligo knows to be a
+	// FASTQ, by the format of a file or by a fact of its FASTQ extractor. A
+	// root it does not know as one is not in the map. When versions of the
+	// extractor disagree, the fact extracted last counts.
+	FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
+
+	// RecordSignals stores signals in input_signals in a transaction of its
+	// own: they are about a write that was refused, so they must not go away
+	// with it.
+	RecordSignals(ctx context.Context, runID int64, signals []Signal) error
 
 	// BeginTx opens a BEGIN IMMEDIATE transaction. While it is open every
 	// other Backend method returns an internal error: the pool holds one
