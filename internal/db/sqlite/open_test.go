@@ -139,6 +139,26 @@ func TestOpenWalDatabaseMovedToNetworkFilesystem(t *testing.T) {
 	}
 }
 
+func TestOpenLooksAtTheFilesystemOfTheFileBehindASymbolicLink(t *testing.T) {
+	path := newDatabaseFile(t)
+	scratch, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "study.db")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := openBackend(t, link, func(dir string) (FSInfo, error) {
+		return FSInfo{Name: "lustre", Local: dir != scratch}, nil
+	}, db.OpenOptions{})
+
+	if got := pragma(t, backend, "journal_mode"); got != "delete" {
+		t.Errorf("journal_mode = %q, want delete: only the link is on a local filesystem", got)
+	}
+}
+
 func TestOpenPathWithAwkwardCharacters(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "dir with space#hash?query%25pct")

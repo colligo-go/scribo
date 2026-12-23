@@ -30,7 +30,7 @@ Rules:
 
 Identical in both tools, each implementing it in its own code.
 
-1. `statfs` on the database directory. A local filesystem → journal mode `WAL`. Any other → `DELETE`, with a warning on stderr. An explicit override is recorded in `tool_runs`. Local is what this table lists, and nothing else:
+1. `statfs` on the directory of the database file, once symbolic links are followed: the link in a home directory says nothing about the scratch it points to. A local filesystem → journal mode `WAL`. Any other → `DELETE`, with a warning on stderr. An explicit override is recorded in `tool_runs`. Local is what this table lists, and nothing else:
 
    | System | Told by | Local |
    | --- | --- | --- |

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/colligo-go/scribo/internal/contract"
@@ -36,10 +35,11 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if err != nil {
 		return classifyFileError(err, path)
 	}
-	if _, err := os.Stat(absPath); err != nil {
+	file, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
 		return classifyFileError(err, absPath)
 	}
-	info, err := b.detect(filepath.Dir(absPath))
+	info, err := b.detect(filepath.Dir(file))
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
@@ -61,7 +61,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 		busyTimeout = defaultBusyTimeoutMS
 	}
 
-	handle, err := sql.Open("sqlite", buildDSN(absPath, b.journalMode, busyTimeout))
+	handle, err := sql.Open("sqlite", buildDSN(file, b.journalMode, busyTimeout))
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
