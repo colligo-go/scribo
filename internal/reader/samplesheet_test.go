@@ -47,6 +47,10 @@ func TestLinesOf(t *testing.T) {
 		{"bytes in doubt elsewhere", "S", []db.Fastq{file("tw.fq", "")}, "[]", "tw.fq holds the same bytes as twin.fq, which Colligo no longer trusts (file_invalid)"},
 		{"a name with a space", "S", []db.Fastq{file("e/a b.fq", "")}, "[]", "takes no FASTQ named a b.fq"},
 		{"another extension", "S", []db.Fastq{file("e/a.fastq.bz2", "")}, "[]", "takes no FASTQ named a.fastq.bz2"},
+		{"up and down again", "S", []db.Fastq{file("e/../S.fq", "")}, "[{S e/../S.fq }]", ""},
+		{"above the study", "S", []db.Fastq{file("e/../../S.fq", "")}, "[]", "e/../../S.fq is outside the directory of the database"},
+		{"an absolute path", "S", []db.Fastq{file("/data/S.fq", "")}, "[]", "/data/S.fq is outside the directory of the database"},
+		{"a mate outside", "S", []db.Fastq{one, file("../S_2.fastq.gz", "S")}, "[]", "../S_2.fastq.gz is outside the directory of the database"},
 		{"a sample with a space", "my S", []db.Fastq{one, two}, "[]", "takes no sample name with a space"},
 	}
 	for _, tt := range tests {

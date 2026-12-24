@@ -3,6 +3,7 @@ package reader
 import (
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -93,6 +94,9 @@ func unusable(fastq db.Fastq, invalidated func(root string) (db.InvalidFile, boo
 			return fastq.Path + " is of another individual (identity_mismatch)"
 		}
 		return fmt.Sprintf("%s holds the same bytes as %s, which Colligo no longer trusts (%s)", fastq.Path, file.Path, file.Reason)
+	}
+	if !filepath.IsLocal(filepath.FromSlash(fastq.Path)) {
+		return fastq.Path + " is outside the directory of the database"
 	}
 	if !accepted.MatchString(path.Base(fastq.Path)) {
 		return "nf-core/rnaseq takes no FASTQ named " + path.Base(fastq.Path)
