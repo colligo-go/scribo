@@ -1,4 +1,4 @@
-package format
+package cli
 
 import (
 	"bufio"
@@ -13,29 +13,29 @@ import (
 )
 
 const (
-	TSVNull    = `\N`
-	PrettyNull = "∅"
+	tsvNull    = `\N`
+	prettyNull = "∅"
 )
 
 var escaper = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
 
-func Escape(text string) string {
+func escape(text string) string {
 	return escaper.Replace(text)
 }
 
-func TSV(w io.Writer, columns []string, rows [][]db.Value) error {
+func writeTSV(w io.Writer, columns []string, rows [][]db.Value) error {
 	out := bufio.NewWriter(w)
 	header := make([]string, len(columns))
 	for i, name := range columns {
-		header[i] = Escape(name)
+		header[i] = escape(name)
 	}
 	out.WriteString(strings.Join(header, "\t") + "\n")
 	for _, row := range rows {
 		cells := make([]string, len(row))
 		for i, value := range row {
-			cells[i] = TSVNull
+			cells[i] = tsvNull
 			if !value.IsNull {
-				cells[i] = Escape(value.Raw)
+				cells[i] = escape(value.Raw)
 			}
 		}
 		out.WriteString(strings.Join(cells, "\t") + "\n")
@@ -43,7 +43,7 @@ func TSV(w io.Writer, columns []string, rows [][]db.Value) error {
 	return out.Flush()
 }
 
-func CSV(w io.Writer, columns []string, rows [][]db.Value) error {
+func writeCSV(w io.Writer, columns []string, rows [][]db.Value) error {
 	out := bufio.NewWriter(w)
 	header := make([]string, len(columns))
 	for i, name := range columns {
@@ -72,7 +72,7 @@ func csvField(text string) string {
 	return `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
 }
 
-func JSON(w io.Writer, columns []string, rows [][]db.Value) error {
+func writeJSON(w io.Writer, columns []string, rows [][]db.Value) error {
 	out := bufio.NewWriter(w)
 	names := make([]string, len(columns))
 	for i, name := range columns {
@@ -116,20 +116,20 @@ func jsonString(text string) (string, error) {
 	return strings.TrimSuffix(buffer.String(), "\n"), nil
 }
 
-func Pretty(w io.Writer, columns []string, rows [][]db.Value) error {
+func writePretty(w io.Writer, columns []string, rows [][]db.Value) error {
 	lines := make([][]string, 0, len(rows)+2)
 	header := make([]string, len(columns))
 	widths := make([]int, len(columns))
 	for i, name := range columns {
-		header[i] = Escape(name)
+		header[i] = escape(name)
 		widths[i] = utf8.RuneCountInString(header[i])
 	}
 	for _, row := range rows {
 		cells := make([]string, len(row))
 		for i, value := range row {
-			cells[i] = PrettyNull
+			cells[i] = prettyNull
 			if !value.IsNull {
-				cells[i] = Escape(value.Raw)
+				cells[i] = escape(value.Raw)
 			}
 			widths[i] = max(widths[i], utf8.RuneCountInString(cells[i]))
 		}

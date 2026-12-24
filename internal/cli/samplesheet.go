@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/reader"
 )
 
@@ -22,5 +21,5 @@ func writeRnaseq(w io.Writer, directory string, lines []reader.SheetLine) error 
 			{Raw: line.Sample}, {Raw: filepath.Join(directory, filepath.FromSlash(line.Fastq1))}, second, {Raw: "auto"},
 		}
 	}
-	return format.CSV(w, []string{"sample", "fastq_1", "fastq_2", "strandedness"}, rows)
+	return writeCSV(w, []string{"sample", "fastq_1", "fastq_2", "strandedness"}, rows)
 }

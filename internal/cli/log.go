@@ -13,7 +13,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
-	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
 )
@@ -198,7 +197,7 @@ func writeHistoryPretty(out *bytes.Buffer, result reader.LogResult, withRuns boo
 		}
 		rows[i] = cells
 	}
-	return format.Pretty(out, columns, rows)
+	return writePretty(out, columns, rows)
 }
 
 func writeStatePretty(out *bytes.Buffer, state db.Row) error {
@@ -206,14 +205,14 @@ func writeStatePretty(out *bytes.Buffer, state db.Row) error {
 	for _, name := range sortedFields(state) {
 		rows = append(rows, []db.Value{{Raw: name}, state[name]})
 	}
-	return format.Pretty(out, []string{"field", "value"}, rows)
+	return writePretty(out, []string{"field", "value"}, rows)
 }
 
 func tsvCell(value db.Value) (string, string) {
 	if value.IsNull {
 		return "", "1"
 	}
-	return format.Escape(value.Raw), "0"
+	return escape(value.Raw), "0"
 }
 
 func writeHistoryTSV(out *bytes.Buffer, result reader.LogResult, withRuns bool) {
@@ -226,7 +225,7 @@ func writeHistoryTSV(out *bytes.Buffer, result reader.LogResult, withRuns bool) 
 		oldValue, oldIsNull := tsvCell(row.Old)
 		newValue, newIsNull := tsvCell(row.New)
 		cells := []string{
-			row.ChangedAt, strconv.FormatInt(row.RunID, 10), row.Source, format.Escape(row.Field),
+			row.ChangedAt, strconv.FormatInt(row.RunID, 10), row.Source, escape(row.Field),
 			oldValue, oldIsNull, newValue, newIsNull,
 		}
 		if withRuns {
@@ -243,7 +242,7 @@ func writeStateTSV(out *bytes.Buffer, state db.Row) {
 	out.WriteString("field\tvalue\tis_null\n")
 	for _, name := range sortedFields(state) {
 		value, isNull := tsvCell(state[name])
-		out.WriteString(format.Escape(name) + "\t" + value + "\t" + isNull + "\n")
+		out.WriteString(escape(name) + "\t" + value + "\t" + isNull + "\n")
 	}
 }
 

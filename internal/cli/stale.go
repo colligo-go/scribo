@@ -10,7 +10,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
-	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/provenance"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
@@ -159,7 +158,7 @@ func writeStaleTSV(out *bytes.Buffer, records []reader.StaleRecord) error {
 			})
 		}
 	}
-	return format.TSV(out, []string{"table", "record_key", "fields", "reason", "path"}, rows)
+	return writeTSV(out, []string{"table", "record_key", "fields", "reason", "path"}, rows)
 }
 
 func pathText(finding provenance.Finding) string {

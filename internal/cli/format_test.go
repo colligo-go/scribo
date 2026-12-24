@@ -1,4 +1,4 @@
-package format
+package cli
 
 import (
 	"bytes"
@@ -33,7 +33,7 @@ func render(t *testing.T, write func(*bytes.Buffer) error) string {
 }
 
 func TestTSV(t *testing.T) {
-	got := render(t, func(b *bytes.Buffer) error { return TSV(b, hardColumns, hardRows) })
+	got := render(t, func(b *bytes.Buffer) error { return writeTSV(b, hardColumns, hardRows) })
 	want := "name\tvalue\n" +
 		"null\t\\N\n" +
 		"text null\tnull\n" +
@@ -49,13 +49,13 @@ func TestTSV(t *testing.T) {
 }
 
 func TestEscapeKeepsALiteralBackslashNApartFromNull(t *testing.T) {
-	if got := Escape(`\N`); got == TSVNull || got != `\\N` {
+	if got := escape(`\N`); got == tsvNull || got != `\\N` {
 		t.Errorf("Escape(`\\N`) = %q", got)
 	}
 }
 
 func TestCSV(t *testing.T) {
-	got := render(t, func(b *bytes.Buffer) error { return CSV(b, hardColumns, hardRows) })
+	got := render(t, func(b *bytes.Buffer) error { return writeCSV(b, hardColumns, hardRows) })
 	want := "name,value\n" +
 		"null,\n" +
 		"text null,null\n" +
@@ -71,7 +71,7 @@ func TestCSV(t *testing.T) {
 }
 
 func TestJSON(t *testing.T) {
-	got := render(t, func(b *bytes.Buffer) error { return JSON(b, hardColumns, hardRows) })
+	got := render(t, func(b *bytes.Buffer) error { return writeJSON(b, hardColumns, hardRows) })
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 	if len(lines) != len(hardRows) {
 		t.Fatalf("got %d lines", len(lines))
@@ -93,7 +93,7 @@ func TestJSON(t *testing.T) {
 
 func TestJSONKeepsColumnOrder(t *testing.T) {
 	got := render(t, func(b *bytes.Buffer) error {
-		return JSON(b, []string{"z", "a"}, [][]db.Value{{{Raw: "1"}, {Raw: "2"}}})
+		return writeJSON(b, []string{"z", "a"}, [][]db.Value{{{Raw: "1"}, {Raw: "2"}}})
 	})
 	if got != `{"z":"1","a":"2"}`+"\n" {
 		t.Errorf("JSON = %q", got)
@@ -101,12 +101,12 @@ func TestJSONKeepsColumnOrder(t *testing.T) {
 }
 
 func TestPretty(t *testing.T) {
-	got := render(t, func(b *bytes.Buffer) error { return Pretty(b, []string{"value", "name"}, swap(hardRows)) })
+	got := render(t, func(b *bytes.Buffer) error { return writePretty(b, []string{"value", "name"}, swap(hardRows)) })
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 	if len(lines) != len(hardRows)+2 {
 		t.Fatalf("got %d lines:\n%s", len(lines), got)
 	}
-	if !strings.HasPrefix(lines[1], "----") || !strings.HasPrefix(lines[2], PrettyNull+" ") || !strings.Contains(got, `a\tb\nc\rd`) {
+	if !strings.HasPrefix(lines[1], "----") || !strings.HasPrefix(lines[2], prettyNull+" ") || !strings.Contains(got, `a\tb\nc\rd`) {
 		t.Errorf("pretty:\n%s", got)
 	}
 	column := strings.Index(lines[0], "name")

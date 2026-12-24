@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
-	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/validate"
 	"github.com/spf13/cobra"
@@ -96,13 +95,13 @@ func contains(list []string, text string) bool {
 func writeTable(out io.Writer, name string, result reader.QueryResult) error {
 	switch name {
 	case "json":
-		return format.JSON(out, result.Columns, result.Rows)
+		return writeJSON(out, result.Columns, result.Rows)
 	case "csv":
-		return format.CSV(out, result.Columns, result.Rows)
+		return writeCSV(out, result.Columns, result.Rows)
 	case "pretty":
-		return format.Pretty(out, result.Columns, result.Rows)
+		return writePretty(out, result.Columns, result.Rows)
 	}
-	return format.TSV(out, result.Columns, result.Rows)
+	return writeTSV(out, result.Columns, result.Rows)
 }
 
 func writeOutput(out io.Writer, content []byte) error {

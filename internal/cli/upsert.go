@@ -10,7 +10,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
-	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/schema"
 	"github.com/colligo-go/scribo/internal/writer"
 	"github.com/spf13/cobra"
@@ -250,7 +249,7 @@ func writeDryRun(out io.Writer, changes []writer.Change, name string) error {
 		for _, change := range changes {
 			oldValue, oldIsNull := tsvCell(change.OldValue)
 			newValue, newIsNull := tsvCell(change.NewValue)
-			cells := []string{sourceName(change.Source), format.Escape(change.Field), oldValue, oldIsNull, newValue, newIsNull}
+			cells := []string{sourceName(change.Source), escape(change.Field), oldValue, oldIsNull, newValue, newIsNull}
 			buffer.WriteString(strings.Join(cells, "\t") + "\n")
 		}
 	}

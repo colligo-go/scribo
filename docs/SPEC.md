@@ -15,7 +15,7 @@ CLI: `github.com/spf13/cobra`.
 scribo/
 ├── main.go                 signals and the exit status
 ├── internal/
-│   ├── cli/                commands and flags, and what tool_runs records of them
+│   ├── cli/                commands, flags, output formats, and what tool_runs records of a command
 │   ├── writer/             every write: validation, rules, reconciliation, the transaction
 │   ├── reader/             every reading: query, export, log, stale
 │   ├── schema/             a table definition inferred from a file
@@ -24,7 +24,6 @@ scribo/
 │   ├── provenance/         the inputs of a result and the dependency graph
 │   ├── rules/              scribo.rules.toml and its checks
 │   ├── multiqc/            multiqc_data.json
-│   ├── format/             tsv, csv, json and pretty
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests

@@ -1,4 +1,4 @@
-package format
+package cli
 
 import (
 	"strings"
@@ -38,15 +38,15 @@ func FuzzEscape(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
-		escaped := Escape(text)
+		escaped := escape(text)
 		if strings.ContainsAny(escaped, "\t\n\r") {
 			t.Fatalf("Escape(%q) = %q keeps a separator", text, escaped)
 		}
-		if escaped == TSVNull {
+		if escaped == tsvNull {
 			t.Fatalf("Escape(%q) is the NULL marker", text)
 		}
 		if got := unescape(t, escaped); got != text {
-			t.Fatalf("unescape(Escape(%q)) = %q", text, got)
+			t.Fatalf("unescape(escape(%q)) = %q", text, got)
 		}
 	})
 }
