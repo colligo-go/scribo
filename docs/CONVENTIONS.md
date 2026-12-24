@@ -115,7 +115,7 @@ House style. Inviolable during implementation. Short on purpose.
 ```
 
 - Types: `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `ci`, `build`, `chore`, `style`, `revert`. There is no `wip`.
-- Optional scope: package or area (`db`, `history`, `cmd`).
+- Optional scope: package or area (`db`, `history`, `cli`).
 - Summary in English, imperative, no trailing period, up to 72 characters; lowercase, except an acronym or proper name.
 - Body mandatory in `feat` and `fix`: it explains the why. The "what" is in the diff.
 - Incompatible change: `!` after the type and a `BREAKING CHANGE:` line in the body.

@@ -14,8 +14,8 @@ CLI: `github.com/spf13/cobra`.
 ```
 scribo/
 ├── main.go                 signals and the exit status
-├── cmd/                    commands and flags
 ├── internal/
+│   ├── cli/                commands and flags
 │   ├── writer/             every write: validation, rules, reconciliation, the transaction
 │   ├── reader/             every reading: query, export, log, stale
 │   ├── schema/             a table definition inferred from a file

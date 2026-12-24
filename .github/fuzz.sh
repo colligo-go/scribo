@@ -6,9 +6,9 @@ targets=(
   FuzzRecordKey:./internal/history
   FuzzParseResultRoot:./internal/history
   FuzzCanonicalIsStable:./internal/db
-  FuzzParseKeys:./cmd
-  FuzzParseAt:./cmd
-  FuzzParseResult:./cmd
+  FuzzParseKeys:./internal/cli
+  FuzzParseAt:./internal/cli
+  FuzzParseResult:./internal/cli
   FuzzParseWhere:./internal/validate
   FuzzEscape:./internal/format
   FuzzParseRules:./internal/rules
