@@ -14,6 +14,8 @@ House style. Inviolable during implementation. Short on purpose.
 
 **SQL never lives in the subcommand handlers.** Persistence always goes through `db.Backend`. An inviolable architectural rule — it preserves the door to Postgres and keeps the handlers testable.
 
+**A package is a limit, not a folder.** What only one package uses is a file of that package. A package of its own is for what two others share, or for a limit worth keeping, and `internal/imports_test.go` keeps it.
+
 **Validation outside, state inside.** Table, columns, value coercion, sample and input resolution, and loading of rules happen outside the transaction. Reading the current and the projected state, evaluating rules and writing happen inside a `BEGIN IMMEDIATE` transaction. `SelectRow` and `ProjectedRow` only exist on `Tx`, so that the error is impossible to write.
 
 **`Tx` does not embed `Backend`.** A nested transaction does not exist in SQLite. The narrow interface makes the error impossible to write.

@@ -27,12 +27,15 @@ scribo/
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
-│   └── exitcode/           statuses, typed codes and their messages
+│   ├── exitcode/           statuses, typed codes and their messages
+│   └── imports_test.go     who may import whom
 ├── e2e/                    tests that run the compiled binary
 └── testdata/
 ```
 
-Everything in `internal/`. Scribo shares no code with Colligo (`DESIGN.md` §5): `db/sqlite/open.go`, `db/sqlite/fsdetect.go` and `db/contract.go` implement `CONTRACT.md` here, and tests check them against a database created by Colligo.
+Everything is in `internal/`. `cli` talks to the person and calls `writer`, `reader` and `schema`, which do the work on the packages below them. `imports_test.go` keeps the limits that an import could break: only `cli` opens the SQLite backend, only `db/sqlite` and `dbtest` know the driver, `writer` and `reader` do not know each other, and nothing runs another program or uses the network.
+
+Scribo shares no code with Colligo (`DESIGN.md` §5): `db/sqlite/open.go`, `db/sqlite/fsdetect.go` and `db/contract.go` implement `CONTRACT.md` here, and tests check them against a database created by Colligo.
 
 ---
 
