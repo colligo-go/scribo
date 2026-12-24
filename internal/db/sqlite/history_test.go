@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -168,15 +169,18 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"FastqReads":       func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
 		"InvalidatedFiles": func(ctx context.Context) error { _, err := backend.InvalidatedFiles(ctx); return err },
 		"Edges":            func(ctx context.Context) error { _, err := backend.Edges(ctx); return err },
-		"LastHistoryID":    func(ctx context.Context) error { _, err := backend.LastHistoryID(ctx, "rnaseq_qc", "[]"); return err },
-		"RecordSignals":    func(ctx context.Context) error { return backend.RecordSignals(ctx, 1, []db.Signal{{}}) },
-		"BeginTx":          func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
-		"HistoryOf":        func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
-		"RecordExists":     func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
-		"Runs":             func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
-		"LastRowOfRun":     func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
-		"BeginRun":         func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
-		"EndRun":           func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
+		"ChangedSince": func(ctx context.Context) error {
+			_, err := backend.ChangedSince(ctx, nil, "rnaseq_qc", "[]", 0)
+			return err
+		},
+		"RecordSignals": func(ctx context.Context) error { return backend.RecordSignals(ctx, 1, []db.Signal{{}}) },
+		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
+		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
+		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"Runs":          func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
+		"LastRowOfRun":  func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
+		"BeginRun":      func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
+		"EndRun":        func(ctx context.Context) error { return backend.EndRun(ctx, 1, 0) },
 	}
 	methods := reflect.TypeFor[db.Backend]()
 	for i := range methods.NumMethod() {
@@ -491,6 +495,35 @@ func TestChangedAtNeverGoesBackWithinARecord(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("row %d = %v, want %v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestProjectedRowIsTheLastByTheTimeAndThenByTheID(t *testing.T) {
+	backend, runID := historyFixture(t)
+	ctx := context.Background()
+	for _, row := range [][3]string{
+		{"note", "last", "2026-12-24T00:00:02.000Z"},
+		{"note", "written later by an older clock", "2026-12-24T00:00:01.000Z"},
+		{"Mapped_Reads", "1", "2026-12-24T00:00:01.000Z"},
+		{"Mapped_Reads", "2", "2026-12-24T00:00:01.000Z"},
+	} {
+		if _, err := backend.db.Exec(`INSERT INTO rnaseq_qc_history
+			(run_id, record_key, field, old_is_null, new_value, new_is_null, source, changed_at)
+			VALUES (?, 'R', ?, 1, ?, 0, 'scribo', ?)`, runID, row[0], row[1], row[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := backend.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	row, err := tx.ProjectedRow(ctx, "rnaseq_qc", "R")
+
+	want := db.Row{"note": {Raw: "last"}, "Mapped_Reads": {Raw: "2"}}
+	if err != nil || !maps.Equal(row, want) {
+		t.Errorf("ProjectedRow = %v, %v, want %v", row, err, want)
 	}
 }
 

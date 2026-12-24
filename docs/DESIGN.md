@@ -162,6 +162,8 @@ A numeric comparison against a column without a declared type is lexicographic a
 
 A write through `sqlite3` or any other route creates a gap. Inside the transaction, the current state is compared with the one projected by the history; a divergence becomes a `reconciled` row, and a `log --at` that crosses it warns. History is never deleted nor rewritten.
 
+`stale` makes the same comparison for every result used as an input. At first it looked only at the history, so a number edited by hand left what was built on it current until some later write of that record found the gap, and that write may never come. It reads and does not reconcile: a command that answers a question writes nothing.
+
 ### Classification is consumed, not reimplemented
 
 With Colligo's `study_meta` marking the study as restricted: `--debug` refused, permission checked, synced folder refused.

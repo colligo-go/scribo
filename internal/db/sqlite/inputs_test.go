@@ -1,8 +1,10 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -89,6 +91,125 @@ func TestLastHistoryID(t *testing.T) {
 			t.Errorf("LastHistoryID(%s, %s) = %d, %v, want %d", tt.table, tt.recordKey, got, err, tt.want)
 		}
 	}
+}
+
+const usedRecord = `[["lane",null],["sample","S1"]]`
+
+const usedDDL = `CREATE TABLE qc (sample TEXT, lane INTEGER, rate REAL, made DATETIME, note TEXT);
+	CREATE UNIQUE INDEX by_key ON qc(sample COLLATE NOCASE, lane)`
+
+func writeUsedRecord(t *testing.T, backend *Backend) []db.Column {
+	t.Helper()
+	ctx := context.Background()
+	if err := backend.EnsureHistoryTable(ctx, "qc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := backend.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	key := db.Key{"sample": {Raw: "S1"}, "lane": {IsNull: true}}
+	changes, err := tx.Upsert(ctx, "qc", key, db.Values{"rate": {Raw: "94.3"}, "made": {Raw: "2026-12-24"}}, db.ModeUpsert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.AppendHistory(ctx, "qc", usedRecord, changes, 1, time.Now(), db.SourceScribo); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := tx.LastHistoryID(ctx, "qc", usedRecord); id != 2 || err != nil {
+		t.Fatalf("the record was written up to history row %d, %v, want 2", id, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	columns, err := backend.Columns(ctx, "qc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return columns
+}
+
+func TestChangedSince(t *testing.T) {
+	const olderRow = `INSERT INTO qc_history (run_id, record_key, field, old_is_null, new_value, new_is_null, source, changed_at)
+		VALUES (1, '%s', 'rate', 0, '94.3', 0, 'scribo', '2000-01-01T00:00:00.000Z')`
+	for _, tt := range []struct {
+		name       string
+		statements []string
+		want       bool
+	}{
+		{"nothing", nil, false},
+		{"written again with the same value, by an older clock", []string{fmt.Sprintf(olderRow, usedRecord)}, true},
+		{"another record written", []string{fmt.Sprintf(olderRow, `[["lane",null],["sample","S2"]]`)}, false},
+		{"the same number in another form", []string{"UPDATE qc SET rate = 94.30"}, false},
+		{"another spelling of the key", []string{"UPDATE qc SET sample = 's1'"}, false},
+		{"a field with no history", []string{"UPDATE qc SET note = 'x'"}, false},
+		{"a date", []string{"UPDATE qc SET made = '2026-12-25'"}, true},
+		{"a number erased", []string{"UPDATE qc SET rate = NULL"}, true},
+		{"the key of the record edited", []string{"UPDATE qc SET lane = 2"}, true},
+		{"two records with the key", []string{"INSERT INTO qc SELECT * FROM qc"}, true},
+		{"a column dropped", []string{"ALTER TABLE qc DROP COLUMN rate"}, false},
+		{"a key that no longer fits its column", []string{"DROP TABLE qc", "CREATE TABLE qc (sample INTEGER, lane INTEGER, rate REAL, made DATETIME)"}, true},
+		{"the table dropped", []string{"DROP TABLE qc"}, true},
+		{"an edit with the history gone", []string{"UPDATE qc SET rate = 1", "DROP TABLE qc_history"}, false},
+		{"a record deleted with the history gone", []string{"DELETE FROM qc", "DROP TABLE qc_history"}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			backend := newQCBackend(t, usedDDL)
+			writeUsedRecord(t, backend)
+			for _, statement := range tt.statements {
+				if _, err := backend.db.Exec(statement); err != nil {
+					t.Fatalf("%s: %v", statement, err)
+				}
+			}
+			columns, err := backend.Columns(ctx, "qc")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if changed, err := backend.ChangedSince(ctx, columns, "qc", usedRecord, 2); changed != tt.want || err != nil {
+				t.Errorf("ChangedSince = %v, %v, want %v", changed, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestARecordThatCannotBeReadIsAnErrorAndNotAChange(t *testing.T) {
+	ctx := context.Background()
+	path := newDatabaseFile(t)
+	backend := openBackend(t, path, localFS, db.OpenOptions{})
+	if _, err := backend.db.Exec(usedDDL); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	columns := writeUsedRecord(t, backend)
+	_, err := backend.ChangedSince(ctx, columns, "qc", "not a record key", 0)
+	requireCode(t, err, 5, "internal")
+
+	var page, size int64
+	if err := backend.db.QueryRow("SELECT rootpage, page_size FROM sqlite_schema, pragma_page_size WHERE name = 'qc'").Scan(&page, &size); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.WriteAt(bytes.Repeat([]byte{0xA5}, int(size)), (page-1)*size); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = openBackend(t, path, localFS, db.OpenOptions{ReadOnly: true}).ChangedSince(ctx, columns, "qc", usedRecord, 2)
+	requireCode(t, err, 5, "io_error")
 }
 
 func TestRecordSignals(t *testing.T) {

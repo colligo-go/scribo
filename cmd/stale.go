@@ -41,9 +41,9 @@ func newStaleCommand(options *globalOptions) *cobra.Command {
 		Short: "List the records that no longer hold, and why",
 		Long: `List the records whose inputs no longer hold: a file that Colligo marked
 stale, invalid or superseded, a sample its source withdrew, a failed identity
-check, a result that changed after it was used, or a result that is itself
-stale. A record stops being listed when it is written again with inputs that
-hold. It needs the database of a Colligo study.
+check, a result that changed after it was used, through Scribo or not, or a
+result that is itself stale. A record stops being listed when it is written
+again with inputs that hold. It needs the database of a Colligo study.
 
 Each line is a record and one cause, with the fields it reaches and the path
 from the record to what changed. A record that declared no input is never

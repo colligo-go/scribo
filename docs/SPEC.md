@@ -108,7 +108,7 @@ type Backend interface {
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
     Edges(ctx context.Context) ([]InputEdge, error)
-    LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+    ChangedSince(ctx context.Context, columns []Column, table, recordKey string, historyID int64) (bool, error)
     HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
@@ -142,7 +142,7 @@ type Tx interface {
 
 While a `Tx` is open, every method of the `Backend` returns an `internal` error, because the pool holds one connection and the call would otherwise wait for ever. Every identifier that comes from the user is quoted with `quoteIdent` (double quotes, an embedded quote doubled); values always go as `?` parameters.
 
-`Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes.
+`Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes. `ChangedSince` compares the same two states for `stale` (§9), outside it, and says only whether they differ.
 
 `Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
 
@@ -442,7 +442,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 - Record deleted from outside (no row for the key) → a `reconciled` row per field with history, `new_value` NULL, unless the projected value is already NULL.
 
-`ProjectedRow` takes, per field, the `new_value` of the last history row of the record in `(changed_at, id)` order, with `ROW_NUMBER() OVER (PARTITION BY field ORDER BY changed_at DESC, id DESC)`. Values are compared in the stored, rendered form (§7): `94.30` written from outside over `94.3` in a `REAL` column is no change.
+`ProjectedRow` takes, per field, the `new_value` of the last history row of the record in `(changed_at, id)` order: it reads the rows in that order, the one of `idx_{table}_history_record`, and keeps the last of each field. Values are compared in the stored, rendered form (§7): `94.30` written from outside over `94.3` in a `REAL` column is no change.
 
 Reconciliation runs inside the transaction of the write, after `BeginTx` and before `Upsert`, and its rows carry the same `run_id` and the same `changed_at` as the write's own rows. They are appended first and so get the lower ids: the chain `old → new` of every field stays continuous, a `reconciled` row followed by the `scribo` row that starts from its `new_value`.
 
@@ -542,7 +542,9 @@ The last edges of a field replace the ones before: a result made again from the 
 
 ### Graph
 
-Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges`, `InvalidatedFiles` and the last history `id` of each result used as an input, and computes staleness by reverse search from the invalidated nodes: O(V + E) per command, with no persisted state. A cycle between results is no special case: it is stale only when something invalidated reaches it.
+Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges`, `InvalidatedFiles` and `ChangedSince` for each result used as an input, and computes staleness by reverse search from the invalidated nodes: O(V + E) per command, with no persisted state. A cycle between results is no special case: it is stale only when something invalidated reaches it.
+
+A result changed after it was used when its history has a row later than the one in the edge. It also changed when the record is gone, or is not what its history says by the comparison of §6: someone changed it outside Scribo, and the `reconciled` row that says so comes only with the next write of that record. `stale` does not wait for that write, and stores nothing. What has no history cannot be compared: of a record that Scribo never wrote, only the removal is seen.
 
 The reasons are `file_stale`, `file_invalid` and `file_superseded` (the status Colligo gave the file), `identity_mismatch`, `sample_withdrawn` and `result_changed`. When more than one invalidates the same file, the first in this order is the one shown.
 
@@ -829,7 +831,7 @@ Mandatory:
 - contract: `tool_runs` with a divergent schema → `contract_mismatch` without writing
 - rules: `Mapped_Reads > input.reads` refused with exit 3 and a `suspect` signal stored; an `input.*` rule without Colligo → `rule_unavailable`
 - reading: a write that lands in the middle of a command that only reads is not half in its answer
-- staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain
+- staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain; a used result edited or deleted with `sqlite3` makes stale what was built on it
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: fixture with a change by input, by tool and with no cause; each one attributed correctly
 - `outliers`: a planted sample with a high `z` detected; a small group and zero MAD not evaluated

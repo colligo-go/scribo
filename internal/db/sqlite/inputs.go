@@ -3,10 +3,14 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/history"
 )
 
 func (t *Tx) CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]db.Input, error) {
@@ -73,26 +77,44 @@ func (b *Backend) Edges(ctx context.Context) ([]db.InputEdge, error) {
 	return edges, translate(rows.Err())
 }
 
-func (b *Backend) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
-	if err := b.guard(); err != nil {
-		return 0, err
-	}
-	return lastHistoryID(ctx, b.read, table, recordKey)
-}
-
 func (t *Tx) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
-	return lastHistoryID(ctx, t.tx, table, recordKey)
-}
-
-func lastHistoryID(ctx context.Context, q querier, table, recordKey string) (int64, error) {
-	exists, err := tableExistsInAnyCase(ctx, q, historyTableName(table))
+	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
 	if err != nil || !exists {
 		return 0, translate(err)
 	}
 	var id int64
-	err = q.QueryRowContext(ctx,
+	err = t.tx.QueryRowContext(ctx,
 		fmt.Sprintf("SELECT ifnull(max(id), 0) FROM %s WHERE record_key = ?", quoteIdent(historyTableName(table))), recordKey).Scan(&id)
 	return id, translate(err)
+}
+
+func (b *Backend) ChangedSince(ctx context.Context, columns []db.Column, table, recordKey string, historyID int64) (bool, error) {
+	if err := b.guard(); err != nil {
+		return false, err
+	}
+	projected, lastID, err := projectedRow(ctx, b.read, table, recordKey)
+	if err != nil {
+		return false, translate(err)
+	}
+	if lastID > historyID {
+		return true, nil
+	}
+	var fields []string
+	for _, column := range columns {
+		if _, kept := projected[column.Name]; kept {
+			fields = append(fields, column.Name)
+		}
+	}
+	key, _ := history.ParseRecordKey(recordKey)
+	current, found, err := selectRow(ctx, b.read, columns, table, key, fields)
+	var lost *exitcode.Error
+	if errors.As(err, &lost) && lost.Status != exitcode.System {
+		return true, nil
+	}
+	if err != nil {
+		return false, translate(err)
+	}
+	return !found || slices.ContainsFunc(fields, func(field string) bool { return !current[field].Equal(projected[field]) }), nil
 }
 
 func (b *Backend) RecordSignals(ctx context.Context, runID int64, signals []db.Signal) error {

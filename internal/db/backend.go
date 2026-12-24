@@ -245,8 +245,10 @@ type Backend interface {
 	// Edges gives only the current edges, as Tx.CurrentInputs defines them.
 	Edges(ctx context.Context) ([]InputEdge, error)
 
-	// LastHistoryID must never feed a write: Tx.LastHistoryID does that.
-	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+	// ChangedSince is true when a record has history after the given row, is
+	// gone, or is not what its history says, because it was changed outside
+	// Scribo. It gives no value: one read outside a Tx must never feed a write.
+	ChangedSince(ctx context.Context, columns []Column, table, recordKey string, historyID int64) (bool, error)
 
 	// RecordSignals commits on its own: a signal is about a write that was
 	// refused, and must not go away with it.

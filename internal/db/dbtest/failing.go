@@ -132,11 +132,11 @@ func (f *Failing) Edges(ctx context.Context) ([]db.InputEdge, error) {
 	return f.Backend.Edges(ctx)
 }
 
-func (f *Failing) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
-	if err := f.fail("Backend.LastHistoryID"); err != nil {
-		return 0, err
+func (f *Failing) ChangedSince(ctx context.Context, columns []db.Column, table, recordKey string, historyID int64) (bool, error) {
+	if err := f.fail("ChangedSince"); err != nil {
+		return false, err
 	}
-	return f.Backend.LastHistoryID(ctx, table, recordKey)
+	return f.Backend.ChangedSince(ctx, columns, table, recordKey, historyID)
 }
 
 func (f *Failing) RecordSignals(ctx context.Context, runID int64, signals []db.Signal) error {

@@ -55,7 +55,7 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"FastqReads":           func() error { _, err := backend.FastqReads(gone, []string{"a"}); return err },
 		"InvalidatedFiles":     func() error { _, err := backend.InvalidatedFiles(gone); return err },
 		"Edges":                func() error { _, err := backend.Edges(gone); return err },
-		"LastHistoryID":        func() error { _, err := backend.LastHistoryID(gone, "rnaseq_qc", "[]"); return err },
+		"ChangedSince":         func() error { _, err := backend.ChangedSince(gone, nil, "rnaseq_qc", "[]", 0); return err },
 		"RecordSignals":        func() error { return backend.RecordSignals(gone, runID, []db.Signal{{Signal: db.SignalSuspect}}) },
 		"BeginTx":              func() error { _, err := backend.BeginTx(gone); return err },
 		"HistoryOf": func() error {
