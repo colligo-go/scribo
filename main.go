@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/colligo-go/scribo/cmd"
+	"github.com/colligo-go/scribo/internal/cli"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
@@ -23,7 +23,7 @@ func run() int {
 		stop()
 	}()
 
-	err := cmd.Execute(ctx)
+	err := cli.Execute(ctx)
 	if err == nil {
 		return exitcode.OK
 	}

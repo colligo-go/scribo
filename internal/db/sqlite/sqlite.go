@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -77,7 +76,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	}
 	b.db = handle
 
-	if err := b.checkTables(ctx, contractDocument, contract.Tables...); err != nil {
+	if err := b.checkTables(ctx, contractDocument, db.ContractTables...); err != nil {
 		b.Close()
 		translated := translate(err)
 		var domain *exitcode.Error

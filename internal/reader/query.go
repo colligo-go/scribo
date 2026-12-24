@@ -7,7 +7,6 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/provenance"
-	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -35,7 +34,7 @@ func finish(ctx context.Context, backend db.Backend, err error) error {
 	if closeErr := backend.Close(); closeErr != nil {
 		err = closeErr
 	}
-	return run.Interrupted(ctx, err)
+	return exitcode.Interrupted(ctx, err)
 }
 
 func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(exitcode.Warning)) (QueryResult, error) {

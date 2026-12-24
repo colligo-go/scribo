@@ -196,6 +196,12 @@ Chronological ordering is always `(changed_at, id)`.
 
 All persistence goes through `db.Backend`. One implementation in v1. Handlers never call SQL directly.
 
+### Few packages, and each one is a limit
+
+Up to Slice 3 the root held 22 test files beside `main.go`, and `run`, `contract`, `samplesheet` and `format` were packages of one file each: four more names to learn, and no limit that they kept. The tests that run the binary are now in `e2e/`, and each of those files is in the package that uses it.
+
+One package for the whole core (`writer`, `reader`, `history`, `provenance`, `validate`) was weighed and refused. In the 50 feature and fix commits up to Slice 3 these packages did not change together more often than chance would have it, so joining them would not bring together what changes together, and nothing would stop a reading from calling a write.
+
 ### Infrastructure
 
 Go in lockstep with Colligo: both repositories build the same shared database, and the same Go version on both sides keeps `encoding/json`, `database/sql` and the runtime behaving alike, so a difference between the tools is never a difference between compilers. MIT. cobra. v0 until the interface stabilises.

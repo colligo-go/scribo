@@ -13,66 +13,29 @@ CLI: `github.com/spf13/cobra`.
 
 ```
 scribo/
-├── main.go
-├── cmd/
-│   ├── root.go
-│   ├── upsert.go
-│   ├── log.go
-│   ├── query.go
-│   ├── export.go
-│   ├── schema.go
-│   ├── ingest.go
-│   ├── stale.go
-│   ├── diff.go
-│   ├── outliers.go
-│   └── signals.go
+├── main.go                 signals and the exit status
 ├── internal/
-│   ├── db/
-│   │   ├── backend.go
-│   │   ├── definition.go
-│   │   ├── sqlite/
-│   │   │   ├── sqlite.go
-│   │   │   ├── ddl.go
-│   │   │   ├── tx.go
-│   │   │   ├── open.go
-│   │   │   └── fsdetect.go
-│   │   └── value.go
-│   ├── contract/
-│   │   └── contract.go
-│   ├── history/
-│   │   ├── history.go
-│   │   ├── recordkey.go
-│   │   └── reconcile.go
-│   ├── provenance/
-│   │   ├── inputs.go
-│   │   └── graph.go
-│   ├── samplesheet/
-│   │   └── samplesheet.go
-│   ├── rules/
-│   │   └── rules.go
-│   ├── multiqc/
-│   │   ├── multiqc.go
-│   │   └── table.go
-│   ├── schema/
-│   │   └── schema.go
-│   ├── ingest/
-│   │   └── somalier.go
-│   ├── stats/
-│   │   └── robust.go
-│   ├── run/
-│   │   └── run.go
-│   ├── writer/
-│   │   └── writer.go
-│   ├── reader/
-│   │   └── reader.go
-│   ├── format/
-│   │   └── format.go
-│   └── exitcode/
-│       └── exitcode.go
+│   ├── cli/                commands, flags, output formats, and what tool_runs records of a command
+│   ├── writer/             every write: validation, rules, reconciliation, the transaction
+│   ├── reader/             every reading: query, export, log, stale
+│   ├── schema/             a table definition inferred from a file
+│   ├── validate/           tables, columns, keys and values against the schema
+│   ├── history/            record_key, the changes of a field, the state at a date
+│   ├── provenance/         the inputs of a result and the dependency graph
+│   ├── rules/              scribo.rules.toml and its checks
+│   ├── multiqc/            multiqc_data.json
+│   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
+│   │   ├── sqlite/         the only SQL
+│   │   └── dbtest/         a Colligo study and a failing backend, for tests
+│   ├── exitcode/           statuses, typed codes and their messages
+│   └── imports_test.go     who may import whom
+├── e2e/                    tests that run the compiled binary
 └── testdata/
 ```
 
-Everything in `internal/`. Scribo shares no code with Colligo (`DESIGN.md` §5): `db/sqlite/open.go`, `db/sqlite/fsdetect.go` and `contract/` implement `CONTRACT.md` here, and tests check them against a database created by Colligo.
+Everything is in `internal/`. `cli` talks to the person and calls `writer`, `reader` and `schema`, which do the work on the packages below them. `imports_test.go` keeps the limits that an import could break: only `cli` opens the SQLite backend, only `db/sqlite` and `dbtest` know the driver, `writer` and `reader` do not know each other, and nothing runs another program or uses the network.
+
+Scribo shares no code with Colligo (`DESIGN.md` §5): `db/sqlite/open.go`, `db/sqlite/fsdetect.go` and `db/contract.go` implement `CONTRACT.md` here, and tests check them against a database created by Colligo.
 
 ---
 
@@ -311,7 +274,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 - The database must already exist: `Open` checks the file first (`file_not_found`, exit 4; `permission_denied`, exit 5) and the DSN carries `mode=rw`, so the driver never creates a missing file on its own. A symbolic link is followed first, and everything below is about the file it points to.
 - The DSN is a `file:` URI built with `net/url`, never by string concatenation, so a path with a space, `#`, `?` or `%` still names the right file. The PRAGMAs go in as the driver's short keys (`_busy_timeout`, `_foreign_keys`, `_journal_mode`, `_synchronous`) next to `_txlock=immediate`; the driver validates all of them before applying any, so a wrong DSN never leaves the database half converted.
 - Read-back is a connection hook registered once for the driver: on every new connection it parses the DSN it was given, runs `PRAGMA <name>` for each of the four keys present and compares. A difference is `pragma_ineffective` (exit 5), for example `PRAGMA journal_mode is memory, expected wal`. A DSN without those keys is not checked.
-- The contract tables Scribo writes (`tool_runs`, `result_inputs`, `input_signals`) are checked, each one that exists, against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/contract` is the single source of truth, and a test checks that it and the SQL blocks of `CONTRACT.md` are the same. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared.
+- The contract tables Scribo writes (`tool_runs`, `result_inputs`, `input_signals`) are checked, each one that exists, against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/db/contract.go` is the single source of truth, and a test checks that it and the SQL blocks of `CONTRACT.md` are the same. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared.
 - `BeginRun` and `EndRun` each run in their own transaction, so the `tool_runs` row is committed before the write it describes and survives its rollback. `EndRun` only closes an open row whose `tool` is `scribo`; anything else is an `internal` error.
 - Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. Only a filesystem that `CONTRACT.md` §2 lists as local opens in `WAL`; any other, known to be a network or not known at all, opens in `DELETE` and produces a `network_filesystem` warning that names it. Linux and macOS are the only targets.
 - `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. Everything one of them reads comes from one read transaction, so a write that another process commits in the middle of a command is not half in its answer. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.

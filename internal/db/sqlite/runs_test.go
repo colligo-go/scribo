@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -62,8 +61,8 @@ func TestBeginRun(t *testing.T) {
 	}
 
 	row := readRun(t, backend, id)
-	if row.contractVersion != contract.Version || row.tool != "scribo" {
-		t.Errorf("contract_version/tool = %d/%q, want %d/scribo", row.contractVersion, row.tool, contract.Version)
+	if row.contractVersion != db.ContractVersion || row.tool != "scribo" {
+		t.Errorf("contract_version/tool = %d/%q, want %d/scribo", row.contractVersion, row.tool, db.ContractVersion)
 	}
 	if row.startedAt != "2026-11-06T12:00:00.123Z" {
 		t.Errorf("started_at = %q", row.startedAt)
@@ -156,7 +155,7 @@ func TestEndRunTwice(t *testing.T) {
 
 func TestEndRunRefusesColligoRow(t *testing.T) {
 	path, handle := rawDatabase(t)
-	if _, err := handle.Exec(contract.ToolRunsDDL); err != nil {
+	if _, err := handle.Exec(db.ToolRunsDDL); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Exec(`INSERT INTO tool_runs

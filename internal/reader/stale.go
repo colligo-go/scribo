@@ -9,7 +9,6 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
 	"github.com/colligo-go/scribo/internal/provenance"
-	"github.com/colligo-go/scribo/internal/samplesheet"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -27,7 +26,7 @@ type StaleRecord struct {
 
 type StaleResult struct {
 	Records []StaleRecord
-	Lines   []samplesheet.Line
+	Lines   []SheetLine
 }
 
 func Stale(ctx context.Context, backend db.Backend, req StaleRequest, warn func(exitcode.Warning)) (StaleResult, error) {
@@ -136,14 +135,14 @@ func (k tableKeys) recordsOf(row db.Row) []provenance.Record {
 	return records
 }
 
-func linesOf(ctx context.Context, backend db.Backend, graph *provenance.Graph, records []provenance.Record, warn func(exitcode.Warning)) ([]samplesheet.Line, error) {
-	var all []samplesheet.Line
+func linesOf(ctx context.Context, backend db.Backend, graph *provenance.Graph, records []provenance.Record, warn func(exitcode.Warning)) ([]SheetLine, error) {
+	var all []SheetLine
 	for _, sample := range graph.InvalidatedSamples(records) {
 		fastqs, err := backend.FastqsOf(ctx, sample)
 		if err != nil {
 			return nil, err
 		}
-		lines, problem := samplesheet.LinesOf(sample, fastqs, graph.InvalidatedFile)
+		lines, problem := sheetLines(sample, fastqs, graph.InvalidatedFile)
 		if problem != "" {
 			message := fmt.Sprintf("sample %s is not in the samplesheet", sample)
 			if len(lines) > 0 {

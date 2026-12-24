@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/db"
 )
 
 func TestSuggestion(t *testing.T) {
@@ -53,7 +53,7 @@ func TestEditDistanceCountsRunesNotBytes(t *testing.T) {
 
 func TestReservedTables(t *testing.T) {
 	reserved := []string{"tool_runs", "TOOL_RUNS", "result_inputs", "input_signals", "x_history", "X_HISTORY", "sqlite_master", "SQLITE_sequence"}
-	for _, name := range contract.ColligoTables {
+	for _, name := range db.ColligoTables {
 		reserved = append(reserved, name, strings.ToUpper(name))
 	}
 	for _, name := range reserved {

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -31,7 +30,7 @@ func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
 	}
 	present := len(created) == len(colligoTables)
 	for _, table := range colligoTables {
-		for _, name := range contract.ColligoColumns[table] {
+		for _, name := range db.ColligoColumns[table] {
 			if present && !slices.Contains(created[table], name) {
 				return false, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
 					fmt.Sprintf("Colligo's table %s has no column %s", table, name),

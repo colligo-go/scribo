@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -15,7 +14,7 @@ import (
 func Reserved(table string) bool {
 	lower := strings.ToLower(table)
 	return lower == "tool_runs" || lower == "result_inputs" || lower == "input_signals" ||
-		slices.Contains(contract.ColligoTables, lower) ||
+		slices.Contains(db.ColligoTables, lower) ||
 		strings.HasSuffix(lower, "_history") ||
 		strings.HasPrefix(lower, "sqlite_")
 }
