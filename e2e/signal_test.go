@@ -8,12 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
-func holdWriteLock(t *testing.T, path string) {
+func holdWriteLock(t *testing.T, path string) (release func()) {
 	t.Helper()
 	handle, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -26,11 +27,13 @@ func holdWriteLock(t *testing.T, path string) {
 	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	release = sync.OnceFunc(func() {
 		conn.ExecContext(context.Background(), "ROLLBACK")
 		conn.Close()
 		handle.Close()
 	})
+	t.Cleanup(release)
+	return release
 }
 
 func TestSignalInTheMiddleOfAWriteClosesTheRun(t *testing.T) {
@@ -66,15 +69,18 @@ func TestSignalInTheMiddleOfAWriteClosesTheRun(t *testing.T) {
 func TestSignalEndsAWaitingUpsertCleanly(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name   string
-		signal os.Signal
+		name    string
+		signal  os.Signal
+		journal string
 	}{
-		{"SIGINT", os.Interrupt},
-		{"SIGTERM", syscall.SIGTERM},
+		{"SIGINT", os.Interrupt, "WAL"},
+		{"SIGTERM", syscall.SIGTERM, "WAL"},
+		{"SIGTERM while the database opens", syscall.SIGTERM, "DELETE"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			path := seeded(t)
+			query(t, path, "PRAGMA journal_mode = "+tt.journal)
 			before := snapshot(t, path, "rnaseq_qc", "rnaseq_qc_history", "tool_runs")
 			holdWriteLock(t, path)
 

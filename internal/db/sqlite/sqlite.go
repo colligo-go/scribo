@@ -65,7 +65,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	handle.SetMaxIdleConns(1)
 	handle.SetConnMaxLifetime(0)
 
-	if err := handle.PingContext(ctx); err != nil {
+	if err := connect(ctx, handle, busyTimeout); err != nil {
 		handle.Close()
 		translated := translate(err)
 		var domain *exitcode.Error
