@@ -13,62 +13,25 @@ CLI: `github.com/spf13/cobra`.
 
 ```
 scribo/
-├── main.go
-├── cmd/
-│   ├── root.go
-│   ├── upsert.go
-│   ├── log.go
-│   ├── query.go
-│   ├── export.go
-│   ├── schema.go
-│   ├── ingest.go
-│   ├── stale.go
-│   ├── diff.go
-│   ├── outliers.go
-│   └── signals.go
+├── main.go                 signals and the exit status
+├── cmd/                    commands and flags
 ├── internal/
-│   ├── db/
-│   │   ├── backend.go
-│   │   ├── definition.go
-│   │   ├── sqlite/
-│   │   │   ├── sqlite.go
-│   │   │   ├── ddl.go
-│   │   │   ├── tx.go
-│   │   │   ├── open.go
-│   │   │   └── fsdetect.go
-│   │   └── value.go
-│   ├── contract/
-│   │   └── contract.go
-│   ├── history/
-│   │   ├── history.go
-│   │   ├── recordkey.go
-│   │   └── reconcile.go
-│   ├── provenance/
-│   │   ├── inputs.go
-│   │   └── graph.go
-│   ├── samplesheet/
-│   │   └── samplesheet.go
-│   ├── rules/
-│   │   └── rules.go
-│   ├── multiqc/
-│   │   ├── multiqc.go
-│   │   └── table.go
-│   ├── schema/
-│   │   └── schema.go
-│   ├── ingest/
-│   │   └── somalier.go
-│   ├── stats/
-│   │   └── robust.go
-│   ├── run/
-│   │   └── run.go
-│   ├── writer/
-│   │   └── writer.go
-│   ├── reader/
-│   │   └── reader.go
-│   ├── format/
-│   │   └── format.go
-│   └── exitcode/
-│       └── exitcode.go
+│   ├── writer/             every write: validation, rules, reconciliation, the transaction
+│   ├── reader/             every reading: query, export, log, stale
+│   ├── schema/             a table definition inferred from a file
+│   ├── validate/           tables, columns, keys and values against the schema
+│   ├── history/            record_key, the changes of a field, the state at a date
+│   ├── provenance/         the inputs of a result and the dependency graph
+│   ├── rules/              scribo.rules.toml and its checks
+│   ├── multiqc/            multiqc_data.json
+│   ├── samplesheet/        the samplesheet of nf-core/rnaseq
+│   ├── format/             tsv, csv, json and pretty
+│   ├── run/                what tool_runs records of a command, and its end
+│   ├── contract/           the DDL of CONTRACT.md
+│   ├── db/                 the Backend interface, values and affinity
+│   │   ├── sqlite/         the only SQL
+│   │   └── dbtest/         a Colligo study and a failing backend, for tests
+│   └── exitcode/           statuses, typed codes and their messages
 └── testdata/
 ```
 
