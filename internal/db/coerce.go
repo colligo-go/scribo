@@ -23,30 +23,11 @@ var (
 
 const sqliteSpaces = " \t\n\v\f\r"
 
-// Coerce turns a user-supplied Value into the Go value to bind to column,
-// which is the value SQLite then stores: nothing is left for its own
-// conversion to decide, so the canonical form of a key never differs from the
-// key of the row.
-//
-// A real NULL becomes nil. A numeric column (INTEGER or REAL affinity, or a
-// NUMERIC column declared as NUMERIC or DECIMAL) takes a number, and anything
-// that is not a plain decimal literal is an invalid_value error. An INTEGER
-// column binds an int64 and refuses an integer that overflows; a REAL column
-// binds a float64, integers included; a NUMERIC column binds an int64 when
-// the number is an integer that fits in 64 bits and a float64 otherwise.
-// Render writes a float such as 1e19 as the plain "10000000000000000000", and
-// that text is accepted back.
-//
-// Every other column takes the text unchanged, with one exception. SQLite
-// gives DATE, DATETIME, BOOLEAN and STRING columns NUMERIC affinity by
-// elimination, and stores a text that reads as a number, such as "007", as
-// that number. Coerce binds the number it would store. Refusing a date for
-// not being a number would be wrong; a number too large to store would become
-// infinite in silence, and is refused.
-//
-// The literal grammar is checked before strconv sees the text, because
-// strconv.ParseFloat also accepts "NaN", "Inf", hexadecimal floats and
-// underscores, none of which belong in a result table.
+// Coerce gives the value that SQLite would store, so that the canonical
+// form of a key never differs from the key of the row: in a DATE or STRING
+// column, which has NUMERIC affinity, "007" is stored as 7. The literal is
+// checked before strconv sees it, because ParseFloat also takes "NaN",
+// "Inf", hexadecimal floats and underscores.
 func Coerce(column Column, v Value) (any, error) {
 	if v.IsNull {
 		return nil, nil
@@ -100,10 +81,9 @@ func storedNumber(affinity, text string) (any, error) {
 	return f, nil
 }
 
-// IsNumeric reports whether column takes numbers: INTEGER or REAL affinity,
-// or a NUMERIC column declared as NUMERIC or DECIMAL. A DATE, DATETIME or
-// BOOLEAN column is NUMERIC only by elimination and is not numeric here.
-// Coercion on write and comparison in a filter use this one definition.
+// IsNumeric is false for DATE, DATETIME and BOOLEAN, which SQLite makes
+// NUMERIC only by elimination: a date must not be refused for not being a
+// number.
 func IsNumeric(column Column) bool {
 	switch column.Affinity {
 	case "INTEGER", "REAL":

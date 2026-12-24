@@ -9,16 +9,9 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
-// Render turns a value read from the database into the text form Scribo
-// stores in the history and compares. nil is a real NULL; integers use base
-// 10; floats use the shortest digits that read back as the same number, by
-// the rule of ECMAScript's Number.prototype.toString: plain decimal when
-// 1e-7 <= |v| < 1e21, so 3.0 renders as "3", 94.3 as "94.3" and 12000000.0
-// as "12000000", and exponent notation outside that range ("1e+21",
-// "1e-08"). A count stored in a REAL column never shows up as "1.2e+07".
-// Negative zero renders as "0": it compares equal to zero in SQLite, and
-// "-0" would read back as the integer 0, giving one record two keys. Any
-// other type is a bug.
+// Render gives the text that record_key and the history keep for good, so
+// its format can never change. Negative zero is "0": SQLite takes the two
+// for the same number, and "-0" would give one record two keys.
 func Render(x any) (Value, error) {
 	switch v := x.(type) {
 	case nil:
@@ -47,9 +40,6 @@ func formatFloat(v float64) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
-// Canonical is the form of v that the database would hold after a write to
-// column: coerced, then rendered. "94.30" and "94.3" in a REAL column are
-// the same canonical value, so writing one over the other is no change.
 func Canonical(column Column, v Value) (Value, error) {
 	bound, err := Coerce(column, v)
 	if err != nil {
@@ -58,12 +48,10 @@ func Canonical(column Column, v Value) (Value, error) {
 	return Render(bound)
 }
 
-// Fold turns the canonical value of a key column into the text that stands
-// for it in a record_key: two values get the same text exactly when the
-// unique key of the table takes them for the same one. A NOCASE key ignores
-// the case of ASCII letters and a RTRIM key the spaces at the end. NOCASE
-// folds to upper case, the case accessions are written in. The row keeps the
-// spelling it was written with; only the record_key is folded.
+// Fold gives two values the same text exactly when the unique key of the
+// table takes them for the same one. The text is kept for good in
+// record_key, so NOCASE must always fold to upper case. The row keeps the
+// spelling it was written with.
 func Fold(column Column, v Value) Value {
 	if v.IsNull || IsNumeric(column) {
 		return v

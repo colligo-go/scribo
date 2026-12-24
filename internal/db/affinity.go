@@ -2,11 +2,10 @@ package db
 
 import "strings"
 
-// AffinityOf returns the SQLite type affinity of a declared column type,
-// applying the rules of section 3.1 of https://sqlite.org/datatype3.html in
-// the order SQLite does: the first rule that matches wins, so "BIGINT" is
-// INTEGER and "CHARINT" is INTEGER too, not TEXT. ANY, the type of a
-// flexible column in a STRICT table, has no affinity and is reported as BLOB.
+// AffinityOf applies the rules of section 3.1 of
+// https://sqlite.org/datatype3.html in their order: the first match wins,
+// so "CHARINT" is INTEGER. ANY, the flexible type of a STRICT table, has no
+// affinity and is reported as BLOB.
 func AffinityOf(declared string) string {
 	upper := strings.ToUpper(declared)
 	switch {
