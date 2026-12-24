@@ -40,10 +40,10 @@ func (t *Tx) Commit() error {
 
 func (t *Tx) Rollback() error {
 	err := t.tx.Rollback()
+	t.owner.txOpen = false
 	if errors.Is(err, sql.ErrTxDone) {
 		return nil
 	}
-	t.owner.txOpen = false
 	return translate(err)
 }
 
@@ -362,11 +362,15 @@ func (t *Tx) AppendHistory(ctx context.Context, table string, recordKey string, 
 		changedAt = latest.String
 	}
 
-	statement := fmt.Sprintf(
+	insert, err := t.tx.PrepareContext(ctx, fmt.Sprintf(
 		`INSERT INTO %s (run_id, record_key, field, old_value, old_is_null, new_value, new_is_null, source, changed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, history)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, history))
+	if err != nil {
+		return translate(err)
+	}
+	defer insert.Close()
 	for _, change := range changes {
-		_, err := t.tx.ExecContext(ctx, statement,
+		_, err := insert.ExecContext(ctx,
 			runID, recordKey, change.Field,
 			nullableValue(change.OldValue), boolToInt(change.OldValue.IsNull),
 			nullableValue(change.NewValue), boolToInt(change.NewValue.IsNull),

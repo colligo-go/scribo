@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"maps"
 	"reflect"
@@ -346,6 +347,27 @@ func TestRollbackAfterCommitIsNil(t *testing.T) {
 
 	if err := tx.Rollback(); err != nil {
 		t.Errorf("Rollback after Commit = %v, want nil", err)
+	}
+}
+
+func TestACancelledTransactionGivesTheBackendBack(t *testing.T) {
+	backend, runID := historyFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	tx, err := backend.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	for !errors.Is(err, sql.ErrTxDone) {
+		_, err = tx.LastHistoryID(context.Background(), "rnaseq_qc", "R")
+	}
+
+	if err := tx.Rollback(); err != nil {
+		t.Errorf("Rollback = %v, want nil", err)
+	}
+
+	if err := backend.EndRun(context.Background(), runID, exitcode.System); err != nil {
+		t.Errorf("EndRun after the cancelled transaction: %v", err)
 	}
 }
 

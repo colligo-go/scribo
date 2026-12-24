@@ -32,6 +32,9 @@ func newIngestCommand(options *globalOptions) *cobra.Command {
 		Use:   "ingest",
 		Short: "Import the results of another tool",
 		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			return command.Help()
+		},
 	}
 	command.AddCommand(newIngestMultiQCCommand(options))
 	return command

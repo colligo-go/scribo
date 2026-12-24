@@ -16,6 +16,11 @@ const (
 	resultConstraint = 19
 )
 
+func isBusy(err error) bool {
+	var driverErr *sqlite.Error
+	return errors.As(err, &driverErr) && driverErr.Code()&0xff == resultBusy
+}
+
 func translate(err error) error {
 	if err == nil {
 		return nil

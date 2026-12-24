@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
@@ -87,7 +88,7 @@ func TestConcurrentWritersKeepTheHistoryChain(t *testing.T) {
 
 func TestConcurrentFirstWritesAgreeOnOneKey(t *testing.T) {
 	t.Parallel()
-	path := newDB(t, "PRAGMA journal_mode = WAL", twoKeyTable)
+	path := newDB(t, twoKeyTable)
 	names := []string{"id", "sample"}
 	results := make([]result, concurrentWorkers)
 	var group sync.WaitGroup
@@ -114,6 +115,20 @@ func TestConcurrentFirstWritesAgreeOnOneKey(t *testing.T) {
 	}
 	if got := count(t, path, "qc"); got != fmt.Sprint(concurrentWorkers/2) {
 		t.Errorf("%s records, want those of the one key", got)
+	}
+}
+
+func TestTheFirstWriteOfADatabaseWaitsForAnotherWriter(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, qcTable)
+	release := holdWriteLock(t, path)
+
+	requireFailure(t, upsertS1(t, path, "--busy-timeout", "200", "note=early"), 5, "db_busy")
+	time.AfterFunc(time.Second, release)
+	requireSuccess(t, upsertS1(t, path, "--busy-timeout", "30000", "note=patient"))
+
+	if got := fmt.Sprint(query(t, path, "SELECT new_value FROM rnaseq_qc_history")); got != "[[patient]]" {
+		t.Errorf("history = %s, want the write that waited", got)
 	}
 }
 
