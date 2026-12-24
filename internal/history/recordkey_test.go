@@ -281,6 +281,9 @@ func FuzzRecordKey(f *testing.F) {
 		if !reflect.DeepEqual(decoded, key) {
 			t.Fatalf("round trip lost information: %v -> %s -> %v", key, got, decoded)
 		}
+		if parsed, ok := ParseRecordKey(got); !ok || !reflect.DeepEqual(parsed, key) {
+			t.Fatalf("ParseRecordKey(%s) = %v, %v, want %v", got, parsed, ok, key)
+		}
 	})
 }
 
@@ -294,6 +297,14 @@ func hasInvalidUTF8(key db.Key) bool {
 		}
 	}
 	return false
+}
+
+func TestParseRecordKeyRefusesWhatRecordKeyDoesNotWrite(t *testing.T) {
+	for _, text := range []string{``, `R`, `null`, `{}`, `[]`, `["k","v"]`, `[["k"]]`, `[["k","v","w"]]`, `[[null,"v"]]`, `[["k",1]]`, `[["k","a"],["k","b"]]`} {
+		if key, ok := ParseRecordKey(text); ok || key != nil {
+			t.Errorf("ParseRecordKey(%s) = %v, want none", text, key)
+		}
+	}
 }
 
 func TestResultRootIsTheArrayOfTheContract(t *testing.T) {
@@ -312,7 +323,7 @@ func TestResultRootIsTheArrayOfTheContract(t *testing.T) {
 }
 
 func TestParseResultRootRefusesWhatResultRootDoesNotWrite(t *testing.T) {
-	for _, root := range []string{``, `a`, `{}`, `["t"]`, `["t",[["k","v"]]]`, `["t",[["k","v"]],1,2]`, `["",[["k","v"]],1]`, `[1,[["k","v"]],1]`, `["t",[],1]`, `["t","k",1]`, `["t",[["k","v"]],"1"]`} {
+	for _, root := range []string{``, `a`, `{}`, `["t"]`, `["t",[["k","v"]]]`, `["t",[["k","v"]],1,2]`, `["",[["k","v"]],1]`, `[1,[["k","v"]],1]`, `["t",[],1]`, `["t","k",1]`, `["t",[["k","v"]],"1"]`, `["t",[["k"]],1]`, `["t",[[null,"v"]],1]`} {
 		_, _, _, err := ParseResultRoot(root)
 		var domain *exitcode.Error
 		if !errors.As(err, &domain) || domain.Code != "contract_mismatch" {

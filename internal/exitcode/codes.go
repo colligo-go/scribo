@@ -27,7 +27,7 @@ var Codes = []CodeInfo{
 	{CodeTableNotFound, Database, "the table does not exist"},
 	{CodeColumnNotFound, Database, "a column does not exist in the table"},
 	{CodeReservedTable, Database, "the table belongs to Scribo or Colligo"},
-	{CodeKeyMismatch, Database, "the key is not exactly one unique key of the table"},
+	{CodeKeyMismatch, Database, "the key is not exactly one unique key of the table, or not the one its records are kept by"},
 	{CodeNoUniqueKey, Database, "the table has no unique key to name its records"},
 	{CodeUntypedComparison, Database, "a numeric comparison against a column without a type"},
 	{CodeColligoRequired, Database, "the command needs Colligo's tables in the database"},

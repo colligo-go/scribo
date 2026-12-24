@@ -66,7 +66,8 @@ FIELD=null stores the text "null"; a real NULL is --null FIELD. Values for a
 numeric column must be decimal numbers. Only the fields whose stored value
 really changes get a row in {table}_history; writing the same value again
 writes nothing there. The table must already exist and the key fields must
-be exactly one of its unique keys. Nothing is printed on success.
+be exactly one of its unique keys, always the same one. Nothing is printed
+on success.
 
 --input names a file the values were made from, and --input-result another
 record, as TABLE:FIELD=VALUE or TABLE:[["FIELD","VALUE"],...] for a composite

@@ -47,6 +47,7 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"EnsureContractTables": func() error { return backend.EnsureContractTables(gone) },
 		"EnsureHistoryTable":   func() error { return backend.EnsureHistoryTable(gone, "rnaseq_qc") },
 		"UniqueKeys":           func() error { _, err := backend.UniqueKeys(gone, "rnaseq_qc"); return err },
+		"KeyInUse":             func() error { _, err := backend.KeyInUse(gone, "rnaseq_qc"); return err },
 		"SelectRows":           func() error { _, err := backend.SelectRows(gone, "rnaseq_qc", where, nil, 0); return err },
 		"ResolveSample":        func() error { _, err := backend.ResolveSample(gone, "SRR0000001"); return err },
 		"FileAt":               func() error { _, _, err := backend.FileAt(gone, "a.bam"); return err },
@@ -114,6 +115,7 @@ func TestEveryTxMethodReturnsTheCancellation(t *testing.T) {
 			return tx.AppendInputs(gone, []db.InputEdge{{Table: "rnaseq_qc", RecordKey: recordKey, Field: "note", Input: db.Input{Kind: db.InputFile, Root: "a"}}}, 1, time.Now())
 		},
 		"LastHistoryID": func() error { _, err := tx.LastHistoryID(gone, "rnaseq_qc", recordKey); return err },
+		"KeyInUse":      func() error { _, err := tx.KeyInUse(gone, "rnaseq_qc"); return err },
 	}
 	methods := reflect.TypeFor[db.Tx]()
 	for i := range methods.NumMethod() {

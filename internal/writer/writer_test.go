@@ -76,7 +76,7 @@ type fakeTx struct {
 	backend *fakeBackend
 }
 
-func (f *fakeTx) ProjectedRow(ctx context.Context, _ string, _ string) (db.Row, error) {
+func (f *fakeTx) KeyInUse(ctx context.Context, _ string) ([]string, error) {
 	return nil, ctx.Err()
 }
 

@@ -72,6 +72,105 @@ func TestKeyOnATableWithoutUniqueKeyIsRefused(t *testing.T) {
 	}
 }
 
+const twoKeyTable = `CREATE TABLE qc (id INTEGER PRIMARY KEY, sample TEXT UNIQUE, reads INTEGER)`
+
+func requireOtherKeyRefused(t *testing.T, path, used, refused string) {
+	t.Helper()
+	before := snapshot(t, path, "qc", "result_inputs")
+	for name, args := range map[string][]string{
+		"upsert":       {"upsert", "--db", path, "--table", "qc", "--key", refused, "reads=99"},
+		"dry run":      {"upsert", "--db", path, "--table", "qc", "--key", refused, "reads=99", "--dry-run"},
+		"log":          {"log", "--db", path, "--table", "qc", "--key", refused},
+		"input result": {"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=all", "note=x", "--input-result", "qc:" + refused},
+	} {
+		got := runScribo(t, args...)
+		want := fmt.Sprintf("the records of qc are kept by (%s), not by (%s)\n", strings.Split(used, "=")[0], strings.Split(refused, "=")[0])
+		if got.ExitCode != 2 || got.Stdout != "" || !strings.Contains(got.Stderr, "ERROR [key_mismatch]: "+want) {
+			t.Errorf("%s by %s: %+v, want exit 2 [key_mismatch] %q", name, refused, got, want)
+		}
+	}
+	if after := snapshot(t, path, "qc", "result_inputs"); after != before {
+		t.Errorf("a refused key changed the database:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+func TestATableIsKeptByTheFirstUniqueKeyUsed(t *testing.T) {
+	t.Parallel()
+	for used, refused := range map[string]string{"sample=S1": "id=1", "id=1": "sample=S1"} {
+		t.Run(used, func(t *testing.T) {
+			t.Parallel()
+			path := newDB(t, twoKeyTable, studyTable, "INSERT INTO qc VALUES (1, 'S1', 5)")
+			write(t, path, "qc", "--key", used, "reads=10")
+
+			requireOtherKeyRefused(t, path, used, refused)
+
+			write(t, path, "qc", "--key", used, "reads=11")
+			if got := scalar(t, path, "SELECT count(DISTINCT record_key) FROM qc_history"); got != "1" {
+				t.Errorf("record keys of the one row = %s, want 1", got)
+			}
+		})
+	}
+}
+
+func TestAnyUseOfATableFixesItsKey(t *testing.T) {
+	t.Parallel()
+	bam := writeTemp(t, "S1.bam", "abc")
+	for name, use := range map[string][]string{
+		"the inputs of a value that did not change": {"qc", "--key", "sample=S1", "reads=10", "--input", bam},
+		"a record used as an input":                 {"rnaseq_qc", "--key", "sample=all", "note=x", "--input-result", "qc:sample=S1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := newDB(t, twoKeyTable, studyTable, "INSERT INTO qc VALUES (1, 'S1', 10)", "INSERT INTO rnaseq_qc (sample, note) VALUES ('all', 'x')")
+			write(t, path, use[0], use[1:]...)
+
+			requireOtherKeyRefused(t, path, "sample=S1", "id=1")
+		})
+	}
+}
+
+func TestOneWriteCannotNameATableByTwoKeys(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"two inputs":             {"--table", "rnaseq_qc", "--key", "sample=all", "note=x", "--input-result", "qc:sample=S1", "--input-result", "qc:id=2"},
+		"a record and its input": {"--table", "qc", "--key", "sample=S1", "reads=11", "--input-result", "qc:id=2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := newDB(t, twoKeyTable, studyTable, "INSERT INTO qc VALUES (1, 'S1', 10), (2, 'S2', 20)")
+			before := snapshot(t, path, "qc", "rnaseq_qc")
+
+			got := runScribo(t, append([]string{"upsert", "--db", path}, args...)...)
+
+			requireFailure(t, got, 2, "key_mismatch")
+			if !strings.Contains(got.Stderr, "the records of qc are kept by (sample), not by (id)") {
+				t.Errorf("stderr = %q", got.Stderr)
+			}
+			if after := snapshot(t, path, "qc", "rnaseq_qc"); after != before || count(t, path, "result_inputs") != "0" {
+				t.Errorf("a refused write changed the database:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
+func TestATableRebuiltWithOtherKeysIsNotLockedByTheOldOne(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, twoKeyTable, studyTable)
+	write(t, path, "qc", "--key", "id=1", "sample=S1", "reads=10")
+	for _, statement := range []string{
+		"CREATE TABLE rebuilt (code TEXT UNIQUE, sample TEXT UNIQUE, reads INTEGER)",
+		"INSERT INTO rebuilt SELECT 'C1', sample, reads FROM qc",
+		"DROP TABLE qc",
+		"ALTER TABLE rebuilt RENAME TO qc",
+	} {
+		mustExec(t, path, statement)
+	}
+
+	write(t, path, "qc", "--key", "sample=S1", "reads=11")
+
+	requireOtherKeyRefused(t, path, "sample=S1", "code=C1")
+}
+
 func TestKeyOfACaseInsensitiveColumnIsOneRecord(t *testing.T) {
 	t.Parallel()
 	path := newDB(t, `CREATE TABLE rnaseq_qc (sample TEXT COLLATE NOCASE, note TEXT, UNIQUE(sample))`)

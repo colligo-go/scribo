@@ -178,6 +178,11 @@ type Tx interface {
 	// LastHistoryID is 0 for a record with no history.
 	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
 
+	// KeyInUse gives the columns of the unique key that the record_keys of the
+	// table are made of, and nil when the table has no other or none was used
+	// yet. A second one would give a row two histories.
+	KeyInUse(ctx context.Context, table string) ([]string, error)
+
 	Commit() error
 
 	// Rollback returns nil after a Commit, so that it can be deferred.
@@ -210,6 +215,9 @@ type Backend interface {
 	// UniqueKeys leaves out partial indexes and indexes over expressions, which
 	// do not identify one row.
 	UniqueKeys(ctx context.Context, table string) ([][]string, error)
+
+	// KeyInUse must never feed a write: Tx.KeyInUse does that.
+	KeyInUse(ctx context.Context, table string) ([]string, error)
 
 	// SelectRows reads outside a write transaction, so it must never feed a
 	// write. A limit of 0 is no limit.

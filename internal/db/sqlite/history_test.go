@@ -155,6 +155,7 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"Tables":               func(ctx context.Context) error { _, err := backend.Tables(ctx); return err },
 		"Columns":              func(ctx context.Context) error { _, err := backend.Columns(ctx, "rnaseq_qc"); return err },
 		"UniqueKeys":           func(ctx context.Context) error { _, err := backend.UniqueKeys(ctx, "rnaseq_qc"); return err },
+		"KeyInUse":             func(ctx context.Context) error { _, err := backend.KeyInUse(ctx, "rnaseq_qc"); return err },
 		"EnsureContractTables": func(ctx context.Context) error { return backend.EnsureContractTables(ctx) },
 		"EnsureHistoryTable":   func(ctx context.Context) error { return backend.EnsureHistoryTable(ctx, "rnaseq_qc") },
 		"SelectRows": func(ctx context.Context) error {

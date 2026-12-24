@@ -85,6 +85,38 @@ func TestConcurrentWritersKeepTheHistoryChain(t *testing.T) {
 	}
 }
 
+func TestConcurrentFirstWritesAgreeOnOneKey(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, "PRAGMA journal_mode = WAL", twoKeyTable)
+	names := []string{"id", "sample"}
+	results := make([]result, concurrentWorkers)
+	var group sync.WaitGroup
+	for worker := range results {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			key := fmt.Sprintf("%s=%d", names[worker%2], worker)
+			results[worker] = runScriboNoFatal("upsert", "--db", path, "--table", "qc", "--busy-timeout", "30000", "--key", key, "reads=1")
+		}()
+	}
+	group.Wait()
+
+	used := query(t, path, "SELECT DISTINCT json_extract(record_key, '$[0][0]') FROM qc_history")
+	if len(used) != 1 {
+		t.Fatalf("the history keeps the records by %v, want one key", used)
+	}
+	for worker, got := range results {
+		if names[worker%2] == used[0][0] {
+			requireSuccess(t, got)
+		} else {
+			requireFailure(t, got, 2, "key_mismatch")
+		}
+	}
+	if got := count(t, path, "qc"); got != fmt.Sprint(concurrentWorkers/2) {
+		t.Errorf("%s records, want those of the one key", got)
+	}
+}
+
 func sortedKeys(set map[string]bool) []string {
 	keys := make([]string, 0, len(set))
 	for key := range set {

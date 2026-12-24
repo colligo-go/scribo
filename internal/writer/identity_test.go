@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,6 +77,39 @@ func TestARowAndARecordKeyAreTheSameThing(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type interleaved struct {
+	db.Backend
+	write func()
+}
+
+func (b interleaved) BeginTx(ctx context.Context) (db.Tx, error) {
+	b.write()
+	return b.Backend.BeginTx(ctx)
+}
+
+func TestAKeyUsedJustBeforeTheTransactionIsSeenInsideIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "study.db")
+	execute(t, path, "CREATE TABLE qc (id INTEGER PRIMARY KEY, sample TEXT UNIQUE, note TEXT)")
+	by := func(name, value string) Request {
+		return Request{DB: path, Table: "qc", Key: db.Key{name: {Raw: value}}, Values: db.Values{"note": {Raw: "x"}}}
+	}
+	backend := interleaved{Backend: sqlite.New(), write: func() {
+		if err := Upsert(context.Background(), sqlite.New(), by("id", "1"), ignore); err != nil {
+			t.Fatal(err)
+		}
+	}}
+
+	err := Upsert(context.Background(), backend, by("sample", "S1"), ignore)
+
+	var domain *exitcode.Error
+	if !errors.As(err, &domain) || domain.Code != "key_mismatch" {
+		t.Errorf("error = %v, want key_mismatch", err)
+	}
+	if got, want := dump(t, path, "SELECT record_key FROM qc_history"), "[[\"id\",\"1\"]]\n"; got != want {
+		t.Errorf("record keys = %q, want %q", got, want)
 	}
 }
 

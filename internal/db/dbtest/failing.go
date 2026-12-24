@@ -62,6 +62,13 @@ func (f *Failing) UniqueKeys(ctx context.Context, table string) ([][]string, err
 	return f.Backend.UniqueKeys(ctx, table)
 }
 
+func (f *Failing) KeyInUse(ctx context.Context, table string) ([]string, error) {
+	if err := f.fail("Backend.KeyInUse"); err != nil {
+		return nil, err
+	}
+	return f.Backend.KeyInUse(ctx, table)
+}
+
 func (f *Failing) EnsureContractTables(ctx context.Context) error {
 	if err := f.fail("EnsureContractTables"); err != nil {
 		return err
@@ -244,6 +251,13 @@ func (t *failingTx) LastHistoryID(ctx context.Context, table, recordKey string) 
 		return 0, err
 	}
 	return t.Tx.LastHistoryID(ctx, table, recordKey)
+}
+
+func (t *failingTx) KeyInUse(ctx context.Context, table string) ([]string, error) {
+	if err := t.backend.fail("KeyInUse"); err != nil {
+		return nil, err
+	}
+	return t.Tx.KeyInUse(ctx, table)
 }
 
 func (t *failingTx) Commit() error {

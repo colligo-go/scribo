@@ -336,6 +336,23 @@ func TestIngestNeedsAUniqueSample(t *testing.T) {
 	requireFailure(t, ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp"), 2, "no_unique_key")
 }
 
+func TestIngestIntoATableKeptByAnotherKeyWritesNothing(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, golden(t, fastpGolden), "ALTER TABLE fastp_qc ADD COLUMN lane TEXT", "CREATE UNIQUE INDEX by_lane ON fastp_qc(lane)")
+	write(t, path, "fastp_qc", "--key", "lane=L1", "sample=HG001")
+	before := snapshot(t, path, "fastp_qc", "fastp_qc_history")
+
+	got := ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp")
+
+	requireFailure(t, got, 2, "key_mismatch")
+	if !strings.Contains(got.Stderr, "]: the records of fastp_qc are kept by (lane), not by (sample)\n") {
+		t.Errorf("stderr = %q", got.Stderr)
+	}
+	if after := snapshot(t, path, "fastp_qc", "fastp_qc_history"); after != before {
+		t.Errorf("a refused report changed the table:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
 func TestQueryReadsIngestedColumnsWithADot(t *testing.T) {
 	t.Parallel()
 	path := newDB(t, golden(t, generalGolden))

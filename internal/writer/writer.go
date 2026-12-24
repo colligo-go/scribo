@@ -239,6 +239,9 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := requireKeysInUse(ctx, tx, req.Table, p.records); err != nil {
+		return nil, err
+	}
 	record := p.records[0]
 	for _, input := range record.inputs {
 		if err := requireResult(ctx, tx, input); err != nil {
@@ -274,6 +277,38 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	return changes, nil
 }
 
+func requireKeysInUse(ctx context.Context, tx db.Tx, table string, records []recordPlan) error {
+	inUse := map[string][]string{}
+	require := func(name string, key db.Key) error {
+		used, known := inUse[name]
+		if !known {
+			var err error
+			if used, err = tx.KeyInUse(ctx, name); err != nil {
+				return err
+			}
+			if used == nil {
+				used = sortedNames(key, nil)
+			}
+			inUse[name] = used
+		}
+		return validate.KeyInUse(name, used, key)
+	}
+	for _, record := range records {
+		if err := require(table, record.key); err != nil {
+			return err
+		}
+		for _, input := range record.inputs {
+			if !input.isResult() {
+				continue
+			}
+			if err := require(input.table, input.result.key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type reconciledRecord struct {
 	table   string
 	record  recordPlan
@@ -287,6 +322,9 @@ func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID i
 		return err
 	}
 	defer tx.Rollback()
+	if err := requireKeysInUse(ctx, tx, batch.Table, p.records); err != nil {
+		return err
+	}
 	at := time.Now()
 
 	var found, usedAndFound []reconciledRecord

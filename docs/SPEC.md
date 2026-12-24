@@ -93,6 +93,7 @@ type Backend interface {
     TableExists(ctx context.Context, table string) (bool, error)
     Tables(ctx context.Context) ([]string, error)
     UniqueKeys(ctx context.Context, table string) ([][]string, error)
+    KeyInUse(ctx context.Context, table string) ([]string, error)
     Columns(ctx context.Context, table string) ([]Column, error)
     EnsureContractTables(ctx context.Context) error
     EnsureHistoryTable(ctx context.Context, table string) error
@@ -125,6 +126,7 @@ type Tx interface {
     CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
     AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
     LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+    KeyInUse(ctx context.Context, table string) ([]string, error)
     Commit() error
     Rollback() error
 }
@@ -134,7 +136,7 @@ type Tx interface {
 
 `SelectRows` serves `query` and `export`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce` (§7). Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
 
-`HistoryOf`, `RecordExists`, `Runs` and `LastRowOfRun` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
+`HistoryOf`, `RecordExists`, `Runs`, `LastRowOfRun` and the `KeyInUse` of `Backend` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
 
 `TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
 
@@ -382,8 +384,9 @@ The fields given as the key must be exactly the columns of one unique key of the
 
 - A key that is not exactly one of them → `key_mismatch`, exit 2, naming the closest unique key of the table (the one with the smallest symmetric difference; a tie goes to the first) and what is missing or extra, with its columns in alphabetical order: `the key of rnaseq_qc is (replicate, sample); replicate is missing`. With more than one unique key, the context lists them all: `unique keys: (id); (replicate, sample)`.
 - A table with no `UNIQUE` constraint and no `PRIMARY KEY` → `no_unique_key`, exit 2, suggesting one.
+- A table with more than one unique key is kept by the first one used: `id INTEGER PRIMARY KEY` beside `sample TEXT UNIQUE` names each row in two ways. Once the history of the table, or an edge of `result_inputs`, names a record of it by one key, any other is `key_mismatch`, exit 2: `the records of qc are kept by (sample), not by (id)`. One write cannot use two either. The key in use is read inside the transaction (§5), so two first writes at the same moment do not choose two. Where two were used before this rule, the one of the oldest history row stays. A key the table no longer has does not count, so rebuilding the table without the key in use is the way to change to another.
 
-Why: one row must have one `record_key`. A partial key (`sample` alone when the key is `sample, replicate`) still finds the row when only one matches, so the write succeeds, but its history goes under a second `record_key`; the record's history splits, and the next write with the full key reconciles a change that Scribo itself made. The rule holds for every command that takes `--key`: `upsert` and `log` in Slice 1, and every later one. `ambiguous_key` stays as a defence that this rule makes unreachable.
+Why: one row must have one `record_key`. A partial key (`sample` alone when the key is `sample, replicate`) still finds the row when only one matches, so the write succeeds, but its history goes under a second `record_key`; the record's history splits, and the next write with the full key reconciles a change that Scribo itself made. Two whole keys split it as well, and what was built on the record by one name would not see it change by the other. The rule holds for every command that takes `--key`: `upsert` and `log` in Slice 1, and every later one. `ambiguous_key` stays as a defence that this rule makes unreachable.
 
 ---
 
@@ -404,7 +407,8 @@ Validation outside the transaction. State and write inside.
 9.  EnsureContractTables, EnsureHistoryTable         once per process, cached
 10. BeginRun                                         returns run_id
 11. BeginTx                                          BEGIN IMMEDIATE
-12. SelectRow and ProjectedRow                       current and projected state, inside the transaction
+12. KeyInUse                                         another key in use (§4) → exit 2, key_mismatch
+    SelectRow and ProjectedRow                       current and projected state, inside the transaction
 13. reconcile divergence                             FieldChange with source=reconciled
 14. Upsert                                           FieldChange of the fields that changed
 15. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
@@ -816,7 +820,7 @@ Mandatory:
 
 - unit and batch atomicity: an error in the middle persists nothing; data table, history, `result_inputs` and `input_signals` identical before and after, and one new `tool_runs` row with a non-zero `exit_code`
 - concurrency: N processes writing the same record; every `old_value` of the history equal to the value immediately before in the order `(changed_at, id)`; `-race`
-- history and `record_key`: the key is independent of the order of the flags; values with `,`, `=`, `"` and `[` do not collide
+- history and `record_key`: the key is independent of the order of the flags; values with `,`, `=`, `"` and `[` do not collide; a table with two unique keys keeps the first one used, also when two processes start with one each
 - NULL: `FIELD=null` stores text; `--null FIELD` stores NULL; the history distinguishes the two
 - reconciliation: a write from outside with `sqlite3` generates `reconciled`; `--at` warns
 - affinity and untyped comparison
