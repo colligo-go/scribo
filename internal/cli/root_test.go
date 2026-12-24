@@ -60,6 +60,7 @@ func TestExecuteClassifiesEveryErrorSource(t *testing.T) {
 		{name: "unknown flag", args: []string{"--no-such-flag"}, wantStatus: exitcode.Usage, wantCode: exitcode.CodeUsage},
 		{name: "unknown flag on child", args: []string{"ok", "--no-such-flag"}, wantStatus: exitcode.Usage, wantCode: exitcode.CodeUsage},
 		{name: "unknown command", args: []string{"bogus"}, wantStatus: exitcode.Usage, wantCode: exitcode.CodeUsage},
+		{name: "unknown command of ingest", args: []string{"ingest", "bogus"}, wantStatus: exitcode.Usage, wantCode: exitcode.CodeUsage},
 		{name: "extra argument", args: []string{"ok", "extra"}, wantStatus: exitcode.Usage, wantCode: exitcode.CodeUsage},
 		{name: "untyped handler error", args: []string{"untyped"}, wantStatus: exitcode.System, wantCode: exitcode.CodeInternal},
 		{name: "untyped error in nested command", args: []string{"group", "deep"}, wantStatus: exitcode.System, wantCode: exitcode.CodeInternal},
