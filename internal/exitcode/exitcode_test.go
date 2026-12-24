@@ -3,7 +3,9 @@ package exitcode
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestFormat(t *testing.T) {
@@ -29,6 +31,31 @@ func TestFormat(t *testing.T) {
 				t.Errorf("Format() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPrintableEscapesWhatATerminalWouldObey(t *testing.T) {
+	const text = "S1\x1b[2J\x9b\n\r\t\x00\x7f\u009b\u202e\u2028 é\u00a0𝄞\U000e0001\\n"
+	const want = `S1\x1b[2J` + "\ufffd" + `\n\r\t\x00\x7f\u009b\u202e\u2028 é` + "\u00a0𝄞" + `\U000e0001\n`
+	if got := Printable(text); got != want {
+		t.Errorf("Printable(%q) = %q, want %q", text, got, want)
+	}
+	for r := rune(0); r <= '\uffff'; r++ {
+		got := Printable(string(r))
+		if unicode.IsGraphic(r) && got != string(r) || strings.ContainsFunc(got, func(r rune) bool { return !unicode.IsGraphic(r) }) {
+			t.Fatalf("Printable(%q) = %q", r, got)
+		}
+	}
+}
+
+func TestAMessageCannotWriteALineOfItsOwn(t *testing.T) {
+	const sample = "S1\nERROR [usage]: forged\x1b[2K"
+	const escaped = `S1\nERROR [usage]: forged\x1b[2K`
+	if got, want := New(Data, CodeUnknownSample, sample, sample).Format(), "ERROR [unknown_sample]: "+escaped+"\n→ "+escaped+"\n"; got != want {
+		t.Errorf("Error.Format() = %q, want %q", got, want)
+	}
+	if got, want := (Warning{CodeMetricsSkipped, sample, sample}).Format(), "WARNING [metrics_skipped]: "+escaped+"\n→ "+escaped+"\n"; got != want {
+		t.Errorf("Warning.Format() = %q, want %q", got, want)
 	}
 }
 

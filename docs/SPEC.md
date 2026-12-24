@@ -620,7 +620,7 @@ Formats:
 - `tsv` (the default): a header with the names, a NULL as `\N`, and `\`, tab, LF and CR escaped as `\\`, `\t`, `\n`, `\r`, the escaping of `log`; a literal text `\N` is written `\\N`.
 - `csv`: RFC 4180, written by hand because `encoding/csv` cannot quote an empty text. A field holding `,`, `"`, CR or LF is quoted with `"` doubled; the empty text is `""`; a NULL is an empty unquoted field. Lines end in LF.
 - `json`: one object per line, keys in column order, values as strings or `null`, no HTML escaping.
-- `pretty` (`query` only): aligned columns with a line of dashes under the header, a NULL as `∅`, control characters escaped as in `tsv`. Column width counts characters, not bytes.
+- `pretty` (`query` only): aligned columns with a line of dashes under the header, a NULL as `∅`, and the escapes of `tsv`. Any other character that does not print, such as `ESC` or a change of text direction, is written as a Go escape (`\x1b`, `\u202e`), so a value cannot act on the terminal; the other formats leave it as it is. Column width counts characters, not bytes.
 
 `export` writes to stdout, or to `--out PATH`. An existing `PATH` without `--overwrite` → `file_exists`, exit 4, before the database is opened. The file is written to a temporary file in the same directory, synced, closed and renamed over `PATH`, so a failure leaves `PATH` as it was and removes the temporary file; an overwritten file keeps its permissions and a new one gets those of any new file, by the umask. `export` has no `--limit` nor `pretty`.
 
@@ -755,6 +755,8 @@ Messages on stderr:
 ERROR [<typed_code>]: <main message>
 → <context, line of the error, suggestion>
 ```
+
+Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
 Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`.
 

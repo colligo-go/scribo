@@ -1,6 +1,11 @@
 package exitcode
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+)
 
 const (
 	OK       = 0
@@ -73,11 +78,7 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Format() string {
-	text := fmt.Sprintf("ERROR [%s]: %s\n", e.Code, e.Message)
-	if e.Context != "" {
-		text += "→ " + e.Context + "\n"
-	}
-	return text
+	return formatted("ERROR", e.Code, e.Message, e.Context)
 }
 
 type Warning struct {
@@ -87,9 +88,26 @@ type Warning struct {
 }
 
 func (w Warning) Format() string {
-	text := fmt.Sprintf("WARNING [%s]: %s\n", w.Code, w.Message)
-	if w.Context != "" {
-		text += "→ " + w.Context + "\n"
+	return formatted("WARNING", w.Code, w.Message, w.Context)
+}
+
+func formatted(kind, code, message, context string) string {
+	text := fmt.Sprintf("%s [%s]: %s\n", kind, code, Printable(message))
+	if context != "" {
+		text += "→ " + Printable(context) + "\n"
 	}
 	return text
+}
+
+func Printable(text string) string {
+	var out strings.Builder
+	for _, r := range text {
+		if unicode.IsGraphic(r) {
+			out.WriteRune(r)
+			continue
+		}
+		quoted := strconv.QuoteRune(r)
+		out.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return out.String()
 }

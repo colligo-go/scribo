@@ -98,6 +98,12 @@ func TestExitCodesAndStreams(t *testing.T) {
 			wantExit:   1,
 			wantStderr: "ERROR [usage]: unknown command \"bogus\" for \"scribo\"\n" + usageHint,
 		},
+		{
+			name:       "an argument a terminal would obey",
+			args:       []string{"--no\x1b[2J\nERROR"},
+			wantExit:   1,
+			wantStderr: "ERROR [usage]: unknown flag: --no\\x1b[2J\\nERROR\n" + usageHint,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

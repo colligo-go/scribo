@@ -119,6 +119,24 @@ func TestPretty(t *testing.T) {
 	}
 }
 
+func TestPrettyShowsWhatATerminalWouldObey(t *testing.T) {
+	const raw = "a\x1b[2J\u202eb\\x1b\v"
+	const want = "n\\x1b  value\n" +
+		"-----  ----------------------\n" +
+		"1      a\\x1b[2J\\u202eb\\\\x1b\\v\n"
+
+	got := render(t, func(b *bytes.Buffer) error {
+		return writePretty(b, []string{"n\x1b", "value"}, [][]db.Value{{{Raw: "1"}, {Raw: raw}}})
+	})
+
+	if got != want {
+		t.Errorf("Pretty = %q\nwant     %q", got, want)
+	}
+	if tsv := render(t, func(b *bytes.Buffer) error { return writeTSV(b, []string{"v"}, [][]db.Value{{{Raw: "\x1b"}}}) }); tsv != "v\n\x1b\n" {
+		t.Errorf("TSV = %q, want the value as it is", tsv)
+	}
+}
+
 func swap(rows [][]db.Value) [][]db.Value {
 	out := make([][]db.Value, len(rows))
 	for i, row := range rows {

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 const (
@@ -121,7 +122,7 @@ func writePretty(w io.Writer, columns []string, rows [][]db.Value) error {
 	header := make([]string, len(columns))
 	widths := make([]int, len(columns))
 	for i, name := range columns {
-		header[i] = escape(name)
+		header[i] = exitcode.Printable(escape(name))
 		widths[i] = utf8.RuneCountInString(header[i])
 	}
 	for _, row := range rows {
@@ -129,7 +130,7 @@ func writePretty(w io.Writer, columns []string, rows [][]db.Value) error {
 		for i, value := range row {
 			cells[i] = prettyNull
 			if !value.IsNull {
-				cells[i] = escape(value.Raw)
+				cells[i] = exitcode.Printable(escape(value.Raw))
 			}
 			widths[i] = max(widths[i], utf8.RuneCountInString(cells[i]))
 		}
