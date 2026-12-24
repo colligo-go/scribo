@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -30,6 +31,36 @@ func holdWriteLock(t *testing.T, path string) {
 		conn.Close()
 		handle.Close()
 	})
+}
+
+func TestSignalInTheMiddleOfAWriteClosesTheRun(t *testing.T) {
+	t.Parallel()
+	report := syntheticReport(t, 400, 10, 1)
+	path := syntheticDB(t, report)
+	command := exec.Command(binaryPath, ingestTool(path, report)...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	writing := waitForWrite(path)
+	signalled := command.Process.Signal(syscall.SIGTERM)
+	command.Wait()
+	if writing != nil || signalled != nil {
+		t.Fatal(writing, signalled)
+	}
+
+	want := "ERROR [interrupted]: interrupted by a signal\n→ the transaction was rolled back; nothing was written\n"
+	if command.ProcessState.ExitCode() != 5 || stderr.String() != want {
+		t.Errorf("exit %d, stderr %q, want 5 and %q", command.ProcessState.ExitCode(), stderr.String(), want)
+	}
+	if left := count(t, path, "big") + count(t, path, "big_history"); left != "00" {
+		t.Errorf("%s records and history rows after the signal", left)
+	}
+	runs := query(t, path, "SELECT ended_at IS NOT NULL, exit_code FROM tool_runs")
+	if fmt.Sprint(runs) != "[[1 5]]" {
+		t.Errorf("tool_runs = %v, want one closed run with exit 5", runs)
+	}
 }
 
 func TestSignalEndsAWaitingUpsertCleanly(t *testing.T) {

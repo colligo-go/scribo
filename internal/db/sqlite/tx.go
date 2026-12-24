@@ -40,10 +40,10 @@ func (t *Tx) Commit() error {
 
 func (t *Tx) Rollback() error {
 	err := t.tx.Rollback()
+	t.owner.txOpen = false
 	if errors.Is(err, sql.ErrTxDone) {
 		return nil
 	}
-	t.owner.txOpen = false
 	return translate(err)
 }
 

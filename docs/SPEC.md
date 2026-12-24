@@ -785,6 +785,7 @@ Integration of the complete binary in a subprocess, SQLite in tmpdir.
 Mandatory:
 
 - unit and batch atomicity: an error in the middle persists nothing; data table, history, `result_inputs` and `input_signals` identical before and after, and one new `tool_runs` row with a non-zero `exit_code`
+- interruption: a signal in the middle of a write leaves nothing of it, and its run closed with exit 5
 - concurrency: N processes writing the same record; every `old_value` of the history equal to the value immediately before in the order `(changed_at, id)`; `-race`
 - history and `record_key`: the key is independent of the order of the flags; values with `,`, `=`, `"` and `[` do not collide; a table with two unique keys keeps the first one used, also when two processes start with one each
 - NULL: `FIELD=null` stores text; `--null FIELD` stores NULL; the history distinguishes the two
