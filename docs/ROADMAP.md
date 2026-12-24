@@ -1,6 +1,6 @@
 # Scribo — Roadmap
 
-> **Current slice: 3 — Integration with Colligo.** Slices 0, 1 and 2 are closed: Scribo writes values with a per-field history in one transaction, reconciles changes made outside it, reads the data and the history back, and imports a MultiQC report in one transaction. Slice 3 depends on Colligo's Slice 3 (`samples`, `files`, `facts`). Nothing outside Slice 3 should be built yet.
+> **Current slice: 4 — Looking at the results.** Slices 0 to 3 are closed: Scribo writes values with a per-field history in one transaction, reconciles changes made outside it, reads the data and the history back, imports a MultiQC report in one transaction, links each value to the files of a Colligo study, refuses a value that breaks a rule and lists the results that no longer hold. Nothing outside Slice 4 should be built yet.
 
 The rule of this document: a thin slice end to end before breadth.
 
@@ -69,7 +69,7 @@ Outcome (2026-11-08): the key rule, `query`, `export`, `log --format pretty`, `-
 
 ---
 
-## Slice 3 — Integration with Colligo (current)
+## Slice 3 — Integration with Colligo (closed)
 
 It depends on Colligo's Slice 3: a store with `samples`, `files` and `facts`.
 
@@ -89,11 +89,13 @@ Criterion:
 - Marking a FASTQ as `superseded` in Colligo makes stale exactly the results that depend on it, including by chain between results, and writing them again from the new FASTQ leaves nothing stale.
 - `stale --samplesheet` generates an nf-core samplesheet with only the affected samples, and nf-core/rnaseq accepts it.
 
-Outcome so far (2026-12-23): the three PRs are written and each criterion is covered by a test, over a study made by Colligo's own code (`testdata/colligo/`). The samplesheet is checked against the schema of nf-core/rnaseq 3.28.0, the file the pipeline checks its input with (`testdata/nf-core/`). A review of the slice found three ways to a wrong answer, now closed: a row named by two unique keys had two histories, two samples of a report could be one record, and `stale` did not see a used result changed outside Scribo. What closes the slice is one real run of the pipeline with a samplesheet from `stale`.
+Outcome (2026-12-24): each criterion is covered by a test, over a study made by Colligo's own code (`testdata/colligo/`). The samplesheet is checked against the schema of nf-core/rnaseq 3.28.0, the file the pipeline checks its input with (`testdata/nf-core/`). A review of the slice found three ways to a wrong answer, now closed: a row named by two unique keys had two histories, two samples of a report could be one record, and `stale` did not see a used result changed outside Scribo.
+
+One real run closed the slice. In a study of three samples, made as `testdata/colligo/` is but of the yeast reads nf-core tests its pipeline with, Colligo's fake ENA replaced the FASTQs of two. The samplesheet from `stale` had those two, a pair and a single file, and nf-core/rnaseq 3.28.0 ran it to the end (Nextflow 26.10.9, `-profile test,docker`, 108 tasks, none failed). Its MultiQC 1.35 report went back in with `ingest multiqc --module star --map-sample colligo`, and once the two results were written again from the new files `stale` listed nothing. The General Statistics of the same report were refused with `--map-sample colligo`: for a pair they also have a row for each FASTQ, such as `SRR6357072 Read 1`, the names SPEC §10 warns about.
 
 ---
 
-## Slice 4 — Looking at the results
+## Slice 4 — Looking at the results (current)
 
 Scope: `diff` with tolerance and cause; `outliers` with robust z-score and `--signal`; `ingest somalier` and `ingest ngscheckmate`; `export-signals`.
 
