@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
 	"github.com/colligo-go/scribo/internal/exitcode"
@@ -94,7 +93,7 @@ func TestColligoIsLookedForOncePerDatabase(t *testing.T) {
 
 func TestColligoColumnsAreOnesColligoCreates(t *testing.T) {
 	backend := colligoBackend(t)
-	for table, columns := range contract.ColligoColumns {
+	for table, columns := range db.ColligoColumns {
 		created, err := backend.Columns(context.Background(), table)
 		if err != nil {
 			t.Fatal(err)

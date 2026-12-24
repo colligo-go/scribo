@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/db"
 )
 
 func quoteIdent(name string) string {
@@ -45,7 +45,7 @@ func (b *Backend) EnsureHistoryTable(ctx context.Context, table string) error {
 	if err := b.guard(); err != nil {
 		return err
 	}
-	history := contract.Table{Name: historyTableName(table), DDL: historyDDL(table)}
+	history := db.ContractTable{Name: historyTableName(table), DDL: historyDDL(table)}
 	if err := b.checkTables(ctx, "SPEC §4", history); err != nil {
 		return translate(err)
 	}

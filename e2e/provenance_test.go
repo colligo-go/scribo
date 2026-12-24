@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
 )
 
@@ -30,7 +30,7 @@ func colligoStudy(t *testing.T, dump string, statements ...string) string {
 
 func colligoRows(t *testing.T, path string) string {
 	t.Helper()
-	return snapshot(t, path, contract.ColligoTables...) + fmt.Sprint(query(t, path, "SELECT * FROM tool_runs WHERE tool = 'colligo'"))
+	return snapshot(t, path, db.ColligoTables...) + fmt.Sprint(query(t, path, "SELECT * FROM tool_runs WHERE tool = 'colligo'"))
 }
 
 func scriboRuns(t *testing.T, path string) string {

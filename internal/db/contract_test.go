@@ -1,4 +1,4 @@
-package contract
+package db
 
 import (
 	"fmt"
@@ -20,7 +20,7 @@ func document(t *testing.T) string {
 
 func TestTablesMatchContractDocument(t *testing.T) {
 	doc := document(t)
-	for _, table := range Tables {
+	for _, table := range ContractTables {
 		if !strings.HasPrefix(table.DDL, "CREATE TABLE IF NOT EXISTS "+table.Name+" (") {
 			t.Errorf("the DDL of %s creates another table", table.Name)
 		}
@@ -28,13 +28,13 @@ func TestTablesMatchContractDocument(t *testing.T) {
 			t.Errorf("the DDL of %s is not, word for word, a block of docs/CONTRACT.md", table.Name)
 		}
 	}
-	if blocks := strings.Count(doc, "\n```sql\n"); blocks != len(Tables) {
-		t.Errorf("docs/CONTRACT.md defines %d tables, the code %d", blocks, len(Tables))
+	if blocks := strings.Count(doc, "\n```sql\n"); blocks != len(ContractTables) {
+		t.Errorf("docs/CONTRACT.md defines %d tables, the code %d", blocks, len(ContractTables))
 	}
 }
 
 func TestVersionMatchesContractDocument(t *testing.T) {
-	if want := fmt.Sprintf("Contract version: **%d**.", Version); !strings.Contains(document(t), want) {
+	if want := fmt.Sprintf("Contract version: **%d**.", ContractVersion); !strings.Contains(document(t), want) {
 		t.Errorf("docs/CONTRACT.md does not say %q", want)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -33,7 +32,7 @@ func (b *Backend) BeginRun(ctx context.Context, meta db.RunMeta) (int64, error) 
 			`INSERT INTO tool_runs
 				(contract_version, tool, tool_version, git_sha, go_version, host, step, config_hash, argv_shape, started_at)
 			VALUES (?, 'scribo', ?, ?, ?, ?, ?, ?, ?, ?)`,
-			contract.Version, meta.ToolVersion, meta.GitSHA, meta.GoVersion,
+			db.ContractVersion, meta.ToolVersion, meta.GitSHA, meta.GoVersion,
 			nullable(meta.Host), nullable(meta.Step), nullable(meta.ConfigHash),
 			meta.ArgvShape, now())
 		if err != nil {

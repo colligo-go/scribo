@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colligo-go/scribo/internal/contract"
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -118,7 +117,7 @@ func colligoRows(t *testing.T, handle *sql.DB) string {
 
 func TestColligoToolRunsIsAcceptedAndUntouched(t *testing.T) {
 	path, handle := rawDatabase(t)
-	if _, err := handle.Exec(contract.ToolRunsDDL); err != nil {
+	if _, err := handle.Exec(db.ToolRunsDDL); err != nil {
 		t.Fatal(err)
 	}
 	_, err := handle.Exec(`INSERT INTO tool_runs
@@ -149,7 +148,7 @@ func TestColligoToolRunsIsAcceptedAndUntouched(t *testing.T) {
 }
 
 func TestDivergentToolRunsIsRefused(t *testing.T) {
-	ddl := contract.ToolRunsDDL
+	ddl := db.ToolRunsDDL
 	variants := []struct {
 		name    string
 		ddl     string
@@ -218,7 +217,7 @@ func TestADivergentTableIsRefusedAmongTheOthers(t *testing.T) {
 	for _, variant := range variants {
 		t.Run(variant.name, func(t *testing.T) {
 			path, handle := rawDatabase(t)
-			for _, table := range contract.Tables {
+			for _, table := range db.ContractTables {
 				ddl := table.DDL
 				if table.Name == variant.table {
 					if ddl = strings.Replace(ddl, variant.old, variant.new, 1); ddl == table.DDL {

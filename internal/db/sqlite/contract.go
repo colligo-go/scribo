@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/colligo-go/scribo/internal/contract"
+	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
@@ -40,7 +40,7 @@ func (b *Backend) EnsureContractTables(ctx context.Context) error {
 		return err
 	}
 	err := b.inTx(ctx, func(tx *sql.Tx) error {
-		for _, table := range contract.Tables {
+		for _, table := range db.ContractTables {
 			if _, err := tx.ExecContext(ctx, table.DDL); err != nil {
 				return err
 			}
@@ -50,11 +50,11 @@ func (b *Backend) EnsureContractTables(ctx context.Context) error {
 	if err != nil {
 		return translate(err)
 	}
-	return translate(b.checkTables(ctx, contractDocument, contract.Tables...))
+	return translate(b.checkTables(ctx, contractDocument, db.ContractTables...))
 }
 
-func (b *Backend) checkTables(ctx context.Context, document string, tables ...contract.Table) error {
-	var existing []contract.Table
+func (b *Backend) checkTables(ctx context.Context, document string, tables ...db.ContractTable) error {
+	var existing []db.ContractTable
 	for _, table := range tables {
 		exists, err := tableExistsInAnyCase(ctx, b.db, table.Name)
 		if err != nil {

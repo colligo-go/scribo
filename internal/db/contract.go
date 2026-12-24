@@ -1,6 +1,6 @@
-package contract
+package db
 
-const Version = 3
+const ContractVersion = 3
 
 const ToolRunsDDL = `CREATE TABLE IF NOT EXISTS tool_runs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,12 +42,12 @@ const InputSignalsDDL = `CREATE TABLE IF NOT EXISTS input_signals (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_input_signals_root ON input_signals(input_root);`
 
-type Table struct {
+type ContractTable struct {
 	Name string
 	DDL  string
 }
 
-var Tables = []Table{
+var ContractTables = []ContractTable{
 	{"tool_runs", ToolRunsDDL},
 	{"result_inputs", ResultInputsDDL},
 	{"input_signals", InputSignalsDDL},
