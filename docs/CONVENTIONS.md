@@ -86,7 +86,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 ## Documentation
 
-**GoDoc in `internal/db/`.** Even though it is `internal`, maintainers need to understand the `Backend` interface that sustains portability. It is the only place where explanatory text is allowed in the code.
+**GoDoc in `internal/db/`.** Even though it is `internal`, maintainers need to understand the `Backend` interface that sustains portability. It is the only place where explanatory text is allowed in the code. A comment there states only a rule that the name, the type and the code do not show, and that breaks something when it is ignored: a unit, what an empty value means, what must never be done.
 
 **A decision changes code and doc in the same commit.** SPEC and implementation do not drift apart.
 

@@ -11,10 +11,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ColligoStudy lays out, in a directory of its own, one of the studies made
-// by Colligo in testdata/colligo, and returns the path of its database. Each
-// file gets the modification time its row recorded, and the row the inode of
-// the copy, as if Colligo had verified the study here.
 func ColligoStudy(t testing.TB, dump string) string {
 	t.Helper()
 	fixture := filepath.Join(repository(t), "testdata", "colligo")
