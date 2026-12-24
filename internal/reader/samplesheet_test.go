@@ -1,9 +1,7 @@
-package samplesheet
+package reader
 
 import (
-	"bytes"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,7 +51,7 @@ func TestLinesOf(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lines, problem := LinesOf(tt.sample, tt.fastqs, func(root string) (db.InvalidFile, bool) {
+			lines, problem := sheetLines(tt.sample, tt.fastqs, func(root string) (db.InvalidFile, bool) {
 				found, ok := invalid[root]
 				return found, ok
 			})
@@ -64,17 +62,5 @@ func TestLinesOf(t *testing.T) {
 				t.Errorf("problem = %q, want %q", problem, tt.problem)
 			}
 		})
-	}
-}
-
-func TestWriteRnaseqQuotesWhatACommaWouldSplit(t *testing.T) {
-	var out bytes.Buffer
-	directory := filepath.FromSlash("/data, new")
-	if err := WriteRnaseq(&out, directory, []Line{{"S", "e/S_1.fq", "e/S_2.fq"}, {"T", "T.fq", ""}}); err != nil {
-		t.Fatal(err)
-	}
-	want := "sample,fastq_1,fastq_2,strandedness\n" + `S,"/data, new/e/S_1.fq","/data, new/e/S_2.fq",auto` + "\n" + `T,"/data, new/T.fq",,auto` + "\n"
-	if out.String() != want {
-		t.Errorf("samplesheet:\n%s\nwant:\n%s", out.String(), want)
 	}
 }

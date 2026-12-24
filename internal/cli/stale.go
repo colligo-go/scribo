@@ -13,7 +13,6 @@ import (
 	"github.com/colligo-go/scribo/internal/format"
 	"github.com/colligo-go/scribo/internal/provenance"
 	"github.com/colligo-go/scribo/internal/reader"
-	"github.com/colligo-go/scribo/internal/samplesheet"
 	"github.com/spf13/cobra"
 )
 
@@ -95,7 +94,7 @@ nothing is. stale never writes to the database.`,
 	}
 	command.Flags().StringVar(&flags.format, "format", "tsv", "output format: tsv or json")
 	command.Flags().StringVar(&flags.samplesheet, "samplesheet", "", "file to write with the samples to run again; needs --template")
-	command.Flags().StringVar(&flags.template, "template", "", "the pipeline the samplesheet is for: "+samplesheet.Rnaseq)
+	command.Flags().StringVar(&flags.template, "template", "", "the pipeline the samplesheet is for: "+rnaseq)
 	command.Flags().BoolVar(&flags.overwrite, "overwrite", false, "replace --samplesheet when it exists")
 	return command
 }
@@ -119,8 +118,8 @@ func checkStale(command *cobra.Command, options *globalOptions, flags *staleFlag
 	if flags.samplesheet == "" {
 		return usageFor("stale", "--samplesheet needs a path")
 	}
-	if flags.template != samplesheet.Rnaseq {
-		return usageFor("stale", "--samplesheet needs --template %s, not %q", samplesheet.Rnaseq, flags.template)
+	if flags.template != rnaseq {
+		return usageFor("stale", "--samplesheet needs --template %s, not %q", rnaseq, flags.template)
 	}
 	if flags.overwrite {
 		return nil
@@ -139,13 +138,13 @@ func staleError(records int) error {
 	return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, fmt.Sprintf("%d records are stale", records), context)
 }
 
-func writeSamplesheet(path, database string, lines []samplesheet.Line) error {
+func writeSamplesheet(path, database string, lines []reader.SheetLine) error {
 	directory, err := filepath.Abs(filepath.Dir(database))
 	if err != nil {
 		return outputError(err, path)
 	}
 	var buffer bytes.Buffer
-	if err := samplesheet.WriteRnaseq(&buffer, directory, lines); err != nil {
+	if err := writeRnaseq(&buffer, directory, lines); err != nil {
 		return err
 	}
 	return writeFileAtomic(path, buffer.Bytes())

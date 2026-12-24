@@ -1,21 +1,16 @@
-package samplesheet
+package reader
 
 import (
 	"fmt"
-	"io"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/format"
 )
 
-const Rnaseq = "nfcore-rnaseq"
-
-type Line struct {
+type SheetLine struct {
 	Sample string
 	Fastq1 string
 	Fastq2 string
@@ -26,14 +21,14 @@ var (
 	mate     = regexp.MustCompile(`_([12])\.f(ast)?q(\.gz)?$`)
 )
 
-func LinesOf(sample string, fastqs []db.Fastq, invalidated func(root string) (db.InvalidFile, bool)) ([]Line, string) {
+func sheetLines(sample string, fastqs []db.Fastq, invalidated func(root string) (db.InvalidFile, bool)) ([]SheetLine, string) {
 	if strings.ContainsFunc(sample, unicode.IsSpace) {
 		return nil, "nf-core/rnaseq takes no sample name with a space"
 	}
 	if len(fastqs) == 0 {
 		return nil, "Colligo has no FASTQ of it"
 	}
-	var singles []Line
+	var singles []SheetLine
 	var pairs []string
 	mates := map[string]*[2]string{}
 	used := map[string]bool{}
@@ -46,7 +41,7 @@ func LinesOf(sample string, fastqs []db.Fastq, invalidated func(root string) (db
 		}
 		used[fastq.Root] = true
 		if fastq.PairID == "" {
-			singles = append(singles, Line{Sample: sample, Fastq1: fastq.Path})
+			singles = append(singles, SheetLine{Sample: sample, Fastq1: fastq.Path})
 			continue
 		}
 		read := mate.FindStringSubmatch(fastq.Path)
@@ -68,13 +63,13 @@ func LinesOf(sample string, fastqs []db.Fastq, invalidated func(root string) (db
 	if len(pairs) == 0 {
 		return singles, ""
 	}
-	lines := make([]Line, len(pairs))
+	lines := make([]SheetLine, len(pairs))
 	for i, id := range pairs {
 		pair := mates[id]
 		if pair[0] == "" || pair[1] == "" {
 			return nil, pair[0] + pair[1] + " is without the other FASTQ of its pair"
 		}
-		lines[i] = Line{Sample: sample, Fastq1: pair[0], Fastq2: pair[1]}
+		lines[i] = SheetLine{Sample: sample, Fastq1: pair[0], Fastq2: pair[1]}
 	}
 	if len(singles) == 0 {
 		return lines, ""
@@ -103,18 +98,4 @@ func unusable(fastq db.Fastq, invalidated func(root string) (db.InvalidFile, boo
 		return "nf-core/rnaseq takes no FASTQ named " + path.Base(fastq.Path)
 	}
 	return ""
-}
-
-func WriteRnaseq(w io.Writer, directory string, lines []Line) error {
-	rows := make([][]db.Value, len(lines))
-	for i, line := range lines {
-		second := db.Value{IsNull: true}
-		if line.Fastq2 != "" {
-			second = db.Value{Raw: filepath.Join(directory, filepath.FromSlash(line.Fastq2))}
-		}
-		rows[i] = []db.Value{
-			{Raw: line.Sample}, {Raw: filepath.Join(directory, filepath.FromSlash(line.Fastq1))}, second, {Raw: "auto"},
-		}
-	}
-	return format.CSV(w, []string{"sample", "fastq_1", "fastq_2", "strandedness"}, rows)
 }

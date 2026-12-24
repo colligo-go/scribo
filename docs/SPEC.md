@@ -24,7 +24,6 @@ scribo/
 │   ├── provenance/         the inputs of a result and the dependency graph
 │   ├── rules/              scribo.rules.toml and its checks
 │   ├── multiqc/            multiqc_data.json
-│   ├── samplesheet/        the samplesheet of nf-core/rnaseq
 │   ├── format/             tsv, csv, json and pretty
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
