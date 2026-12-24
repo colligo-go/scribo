@@ -178,6 +178,11 @@ type Tx interface {
 	// LastHistoryID is 0 for a record with no history.
 	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
 
+	// KeyInUse gives the columns of the unique key that the record_keys of the
+	// table are made of, and nil when the table has no other or none was used
+	// yet. A second one would give a row two histories.
+	KeyInUse(ctx context.Context, table string) ([]string, error)
+
 	Commit() error
 
 	// Rollback returns nil after a Commit, so that it can be deferred.
@@ -211,6 +216,9 @@ type Backend interface {
 	// do not identify one row.
 	UniqueKeys(ctx context.Context, table string) ([][]string, error)
 
+	// KeyInUse must never feed a write: Tx.KeyInUse does that.
+	KeyInUse(ctx context.Context, table string) ([]string, error)
+
 	// SelectRows reads outside a write transaction, so it must never feed a
 	// write. A limit of 0 is no limit.
 	SelectRows(ctx context.Context, table string, where []Predicate, fields []string, limit int) (Rows, error)
@@ -237,8 +245,10 @@ type Backend interface {
 	// Edges gives only the current edges, as Tx.CurrentInputs defines them.
 	Edges(ctx context.Context) ([]InputEdge, error)
 
-	// LastHistoryID must never feed a write: Tx.LastHistoryID does that.
-	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+	// ChangedSince is true when a record has history after the given row, is
+	// gone, or is not what its history says, because it was changed outside
+	// Scribo. It gives no value: one read outside a Tx must never feed a write.
+	ChangedSince(ctx context.Context, columns []Column, table, recordKey string, historyID int64) (bool, error)
 
 	// RecordSignals commits on its own: a signal is about a write that was
 	// refused, and must not go away with it.

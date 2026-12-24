@@ -124,6 +124,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 	}
 
 	p := plan{columns: byName, records: make([]recordPlan, len(batch.Records))}
+	planned := make(map[string]string, len(batch.Records))
 	for i, record := range batch.Records {
 		if err := validate.Key(batch.Table, uniqueKeys, record.Key); err != nil {
 			return plan{}, err
@@ -154,6 +155,12 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 		if err != nil {
 			return plan{}, inRecord(record, "", err)
 		}
+		if name, repeated := planned[recordKey]; repeated {
+			return plan{}, exitcode.New(exitcode.Data, exitcode.CodeDuplicateRecord,
+				fmt.Sprintf("%q and %q are the same record of %s", name, record.Name, batch.Table),
+				fmt.Sprintf("both are %s, and one would overwrite the other", recordKey))
+		}
+		planned[recordKey] = record.Name
 		p.records[i] = recordPlan{Record: record, key: canonicalKey, recordKey: recordKey}
 	}
 	if p.rules, err = planRules(ctx, backend, batch, byName, warn); err != nil {
@@ -239,6 +246,9 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := requireKeysInUse(ctx, tx, req.Table, p.records); err != nil {
+		return nil, err
+	}
 	record := p.records[0]
 	for _, input := range record.inputs {
 		if err := requireResult(ctx, tx, input); err != nil {
@@ -274,6 +284,38 @@ func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	return changes, nil
 }
 
+func requireKeysInUse(ctx context.Context, tx db.Tx, table string, records []recordPlan) error {
+	inUse := map[string][]string{}
+	require := func(name string, key db.Key) error {
+		used, known := inUse[name]
+		if !known {
+			var err error
+			if used, err = tx.KeyInUse(ctx, name); err != nil {
+				return err
+			}
+			if used == nil {
+				used = sortedNames(key, nil)
+			}
+			inUse[name] = used
+		}
+		return validate.KeyInUse(name, used, key)
+	}
+	for _, record := range records {
+		if err := require(table, record.key); err != nil {
+			return err
+		}
+		for _, input := range record.inputs {
+			if !input.isResult() {
+				continue
+			}
+			if err := require(input.table, input.result.key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type reconciledRecord struct {
 	table   string
 	record  recordPlan
@@ -287,6 +329,9 @@ func write(ctx context.Context, backend db.Backend, batch Batch, p plan, runID i
 		return err
 	}
 	defer tx.Rollback()
+	if err := requireKeysInUse(ctx, tx, batch.Table, p.records); err != nil {
+		return err
+	}
 	at := time.Now()
 
 	var found, usedAndFound []reconciledRecord

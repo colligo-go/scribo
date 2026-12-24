@@ -89,7 +89,7 @@ Criterion:
 - Marking a FASTQ as `superseded` in Colligo makes stale exactly the results that depend on it, including by chain between results, and writing them again from the new FASTQ leaves nothing stale.
 - `stale --samplesheet` generates an nf-core samplesheet with only the affected samples, and nf-core/rnaseq accepts it.
 
-Outcome so far (2026-12-23): the three PRs are written and each criterion is covered by a test, over a study made by Colligo's own code (`testdata/colligo/`). The samplesheet is checked against the schema of nf-core/rnaseq 3.28.0, the file the pipeline checks its input with (`testdata/nf-core/`). What closes the slice is one real run of the pipeline with a samplesheet from `stale`.
+Outcome so far (2026-12-23): the three PRs are written and each criterion is covered by a test, over a study made by Colligo's own code (`testdata/colligo/`). The samplesheet is checked against the schema of nf-core/rnaseq 3.28.0, the file the pipeline checks its input with (`testdata/nf-core/`). A review of the slice found three ways to a wrong answer, now closed: a row named by two unique keys had two histories, two samples of a report could be one record, and `stale` did not see a used result changed outside Scribo. What closes the slice is one real run of the pipeline with a samplesheet from `stale`.
 
 ---
 

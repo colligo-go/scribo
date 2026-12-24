@@ -51,23 +51,30 @@ func LoadGraph(ctx context.Context, backend db.Backend) (*Graph, error) {
 		graph.invalidated[file.Root] = append(graph.invalidated[file.Root], file)
 	}
 	var order []Record
-	latest := map[Record]int64{}
+	columns := map[string][]db.Column{}
+	changed := map[string]bool{}
 	for _, input := range stored {
 		record := Record{Table: input.Table, Key: input.RecordKey}
 		next := edge{field: input.Field, root: input.Input.Root}
 		if input.Input.Kind == db.InputResult {
-			table, key, usedID, err := history.ParseResultRoot(input.Input.Root)
+			table, key, usedID, err := history.ParseResultRoot(next.root)
 			if err != nil {
 				return nil, err
 			}
 			next.used = Record{Table: table, Key: key}
-			if _, read := latest[next.used]; !read {
-				latest[next.used], err = backend.LastHistoryID(ctx, table, key)
+			if _, read := columns[table]; !read {
+				columns[table], err = backend.Columns(ctx, table)
 				if err != nil {
 					return nil, err
 				}
 			}
-			next.changed = latest[next.used] > usedID
+			if _, checked := changed[next.root]; !checked {
+				changed[next.root], err = backend.ChangedSince(ctx, columns[table], table, key, usedID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			next.changed = changed[next.root]
 		}
 		if _, seen := graph.edges[record]; !seen {
 			order = append(order, record)

@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/history"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -41,19 +43,33 @@ func TestARowAndARecordKeyAreTheSameThing(t *testing.T) {
 				execute(t, path, fmt.Sprintf(template, declared, "qc"), fmt.Sprintf(template, declared, "plain"))
 				columns := columnsOf(t, path, "qc")
 
-				var records []Record
 				var accepted []string
+				var batches [][]Record
+				spelled := map[string]int{}
 				for i, spelling := range spellings {
 					key := db.Key{"k": {Raw: spelling}}
-					if _, err := validate.CanonicalKey(columns, key); err == nil {
-						records = append(records, Record{Key: key, Values: db.Values{"note": {Raw: fmt.Sprint(i)}}})
-						accepted = append(accepted, spelling)
+					canonical, err := validate.CanonicalKey(columns, key)
+					if err != nil {
+						continue
 					}
+					accepted = append(accepted, spelling)
+					recordKey, err := history.RecordKey(columns, canonical)
+					if err != nil {
+						t.Fatal(err)
+					}
+					batch := spelled[recordKey]
+					spelled[recordKey]++
+					if batch == len(batches) {
+						batches = append(batches, nil)
+					}
+					batches[batch] = append(batches[batch], Record{Key: key, Values: db.Values{"note": {Raw: fmt.Sprint(i)}}})
 				}
-				err := UpsertMany(context.Background(), sqlite.New(), Batch{DB: path, Table: "qc", Records: records},
-					func(warning exitcode.Warning) { t.Errorf("warning %+v", warning) })
-				if err != nil {
-					t.Fatal(err)
+				for _, records := range batches {
+					err := UpsertMany(context.Background(), sqlite.New(), Batch{DB: path, Table: "qc", Records: records},
+						func(warning exitcode.Warning) { t.Errorf("warning %+v", warning) })
+					if err != nil {
+						t.Fatal(err)
+					}
 				}
 
 				raw, err := sql.Open("sqlite", path)
@@ -76,6 +92,39 @@ func TestARowAndARecordKeyAreTheSameThing(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type interleaved struct {
+	db.Backend
+	write func()
+}
+
+func (b interleaved) BeginTx(ctx context.Context) (db.Tx, error) {
+	b.write()
+	return b.Backend.BeginTx(ctx)
+}
+
+func TestAKeyUsedJustBeforeTheTransactionIsSeenInsideIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "study.db")
+	execute(t, path, "CREATE TABLE qc (id INTEGER PRIMARY KEY, sample TEXT UNIQUE, note TEXT)")
+	by := func(name, value string) Request {
+		return Request{DB: path, Table: "qc", Key: db.Key{name: {Raw: value}}, Values: db.Values{"note": {Raw: "x"}}}
+	}
+	backend := interleaved{Backend: sqlite.New(), write: func() {
+		if err := Upsert(context.Background(), sqlite.New(), by("id", "1"), ignore); err != nil {
+			t.Fatal(err)
+		}
+	}}
+
+	err := Upsert(context.Background(), backend, by("sample", "S1"), ignore)
+
+	var domain *exitcode.Error
+	if !errors.As(err, &domain) || domain.Code != "key_mismatch" {
+		t.Errorf("error = %v, want key_mismatch", err)
+	}
+	if got, want := dump(t, path, "SELECT record_key FROM qc_history"), "[[\"id\",\"1\"]]\n"; got != want {
+		t.Errorf("record keys = %q, want %q", got, want)
 	}
 }
 

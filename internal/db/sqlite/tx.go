@@ -309,34 +309,37 @@ func (t *Tx) insert(ctx context.Context, table string, byName map[string]db.Colu
 }
 
 func (t *Tx) ProjectedRow(ctx context.Context, table string, recordKey string) (db.Row, error) {
-	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
-	if err != nil {
-		return nil, err
+	projected, _, err := projectedRow(ctx, t.tx, table, recordKey)
+	return projected, translate(err)
+}
+
+func projectedRow(ctx context.Context, q querier, table string, recordKey string) (db.Row, int64, error) {
+	projected := db.Row{}
+	exists, err := tableExistsInAnyCase(ctx, q, historyTableName(table))
+	if err != nil || !exists {
+		return projected, 0, err
 	}
-	if !exists {
-		return db.Row{}, nil
-	}
-	rows, err := t.tx.QueryContext(ctx, fmt.Sprintf(`SELECT field, new_value, new_is_null FROM (
-		SELECT field, new_value, new_is_null,
-		       ROW_NUMBER() OVER (PARTITION BY field ORDER BY changed_at DESC, id DESC) AS rn
-		FROM %s WHERE record_key = ?
-	) WHERE rn = 1`, quoteIdent(historyTableName(table))), recordKey)
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(
+		"SELECT id, field, new_value, new_is_null FROM %s WHERE record_key = ? ORDER BY changed_at, id",
+		quoteIdent(historyTableName(table))), recordKey)
 	if err != nil {
-		return nil, translate(err)
+		return nil, 0, err
 	}
 	defer rows.Close()
 
-	projected := db.Row{}
+	var lastID int64
 	for rows.Next() {
+		var id int64
 		var field string
 		var value sql.NullString
 		var isNull int
-		if err := rows.Scan(&field, &value, &isNull); err != nil {
-			return nil, translate(err)
+		if err := rows.Scan(&id, &field, &value, &isNull); err != nil {
+			return nil, 0, err
 		}
 		projected[field] = db.Value{Raw: value.String, IsNull: isNull == 1}
+		lastID = max(lastID, id)
 	}
-	return projected, translate(rows.Err())
+	return projected, lastID, rows.Err()
 }
 
 func (t *Tx) AppendHistory(ctx context.Context, table string, recordKey string, changes []db.FieldChange, runID int64, at time.Time, source db.HistorySource) error {

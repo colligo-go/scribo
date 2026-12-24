@@ -144,6 +144,8 @@ Scribo does not parse fastp, cutadapt or FastQC itself. MultiQC already reads mo
 
 Found while checking Slice 1: `upsert --key sample=S1` on a table keyed by `(sample, replicate)` found the one matching row, updated it, and wrote its history under `[["sample","S1"]]` instead of the record's full key. The history split in two, and the next write with the full key "reconciled" a change Scribo had made. Requiring the key to be exactly one `UNIQUE` constraint or the `PRIMARY KEY` gives each row a single `record_key` by construction; a table without a unique key is refused, because there is no way to name its records unambiguously.
 
+A whole key is not enough when the table has two. With `id INTEGER PRIMARY KEY` beside `sample TEXT UNIQUE`, `sample=S1` and `id=1` name one row, and each gave it a history of its own: a result built on the record by one name did not become stale when it changed by the other. A table is therefore kept by one key, the first one used. A fixed choice, such as the first in alphabetical order, would refuse databases already written. Asking for a single unique key would refuse good tables, since an `id` beside the real key is common. Translating one key into the other needs the row, and a deleted record has none.
+
 ### Ending by a signal is a clean failure
 
 On a cluster, the scheduler ends a job at its time limit with `SIGTERM`. Without handling it, the data was already safe — SQLite rolls back an unfinished transaction — but the run stayed open in `tool_runs` with no exit code. Catching the signal turns it into an ordinary failure: rollback, `EndRun`, exit 5 with `interrupted`.
@@ -159,6 +161,8 @@ A numeric comparison against a column without a declared type is lexicographic a
 ### The history may have a gap, and the gap is detected
 
 A write through `sqlite3` or any other route creates a gap. Inside the transaction, the current state is compared with the one projected by the history; a divergence becomes a `reconciled` row, and a `log --at` that crosses it warns. History is never deleted nor rewritten.
+
+`stale` makes the same comparison for every result used as an input. At first it looked only at the history, so a number edited by hand left what was built on it current until some later write of that record found the gap, and that write may never come. It reads and does not reconcile: a command that answers a question writes nothing.
 
 ### Classification is consumed, not reimplemented
 

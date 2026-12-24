@@ -131,8 +131,80 @@ func TestStaleListsOnlyRecordsThatAreInTheirTable(t *testing.T) {
 	mustExec(t, path, "DROP TABLE gone")
 	mustExec(t, path, "DELETE FROM rnaseq_qc WHERE sample = 'SRR0000002'")
 
-	requireStale(t, stale(t, path), 1,
-		`cohort	[["name","all"]]	reads	file_superseded	rnaseq_qc:[["sample","SRR0000002"]] → `+oldFastq)
+	requireStale(t, stale(t, path), 1, `cohort	[["name","all"]]	reads	result_changed	rnaseq_qc:[["sample","SRR0000002"]]`)
+}
+
+func TestStaleSeesAUsedResultThatChangedOutsideScribo(t *testing.T) {
+	t.Parallel()
+	const all, report = `cohort	[["name","all"]]	reads	result_changed	`, `cohort	[["name","report"]]	reads	result_changed	`
+	const s1 = `rnaseq_qc:[["sample","SRR0000001"]]`
+	for _, tt := range []struct {
+		name       string
+		statements []string
+		stale      bool
+	}{
+		{"an edit", []string{"UPDATE rnaseq_qc SET Mapped_Reads = 41 WHERE sample = 'SRR0000001'"}, true},
+		{"a value erased", []string{"UPDATE rnaseq_qc SET note = NULL WHERE sample = 'SRR0000001'"}, true},
+		{"the record deleted", []string{"DELETE FROM rnaseq_qc WHERE sample = 'SRR0000001'"}, true},
+		{"the table dropped", []string{"DROP TABLE rnaseq_qc"}, true},
+		{"the key column renamed", []string{"ALTER TABLE rnaseq_qc RENAME COLUMN sample TO name"}, true},
+		{"an edit that was undone", []string{"UPDATE rnaseq_qc SET Mapped_Reads = 41", "UPDATE rnaseq_qc SET Mapped_Reads = 40 WHERE sample = 'SRR0000001'"}, false},
+		{"an edit of another record", []string{"UPDATE rnaseq_qc SET Mapped_Reads = 41 WHERE sample = 'SRR0000003'"}, false},
+		{"a field Scribo never wrote", []string{"UPDATE rnaseq_qc SET Assigned_Reads = 5"}, false},
+		{"a column dropped", []string{"ALTER TABLE rnaseq_qc DROP COLUMN note"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := writtenStudy(t, "study.sql")
+			write(t, path, "cohort", "--key", "name=all", "reads=40", "--input-result", "rnaseq_qc:sample=SRR0000001")
+			write(t, path, "cohort", "--key", "name=report", "reads=1", "--input-result", "cohort:name=all")
+			requireStale(t, stale(t, path), 0)
+
+			for _, statement := range tt.statements {
+				mustExec(t, path, statement)
+			}
+
+			flag := "0"
+			if tt.stale {
+				flag = "1"
+				requireStale(t, stale(t, path), 2, all+s1, report+`cohort:[["name","all"]] → `+s1)
+			} else {
+				requireStale(t, stale(t, path), 0)
+			}
+			want := "name\t_stale\nall\t" + flag + "\nreport\t" + flag + "\n"
+			if got := requireOutput(t, runScribo(t, "query", "--db", path, "--table", "cohort", "--fields", "name", "--with-staleness")); got != want {
+				t.Errorf("query = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAResultChangedOutsideScriboIsCurrentAgainOnceItIsUsedAgain(t *testing.T) {
+	t.Parallel()
+	path := writtenStudy(t, "study.sql")
+	useIt := []string{"--key", "name=all", "reads=40", "--input-result", "rnaseq_qc:sample=SRR0000001"}
+	write(t, path, "cohort", useIt...)
+	mustExec(t, path, "UPDATE rnaseq_qc SET Mapped_Reads = 41 WHERE sample = 'SRR0000001'")
+	line := `cohort	[["name","all"]]	reads	result_changed	rnaseq_qc:[["sample","SRR0000001"]]`
+	requireStale(t, stale(t, path), 1, line)
+
+	write(t, path, "rnaseq_qc", "--sample", "SRR0000001", "note=ok")
+	requireStale(t, stale(t, path), 1, line)
+
+	write(t, path, "cohort", useIt...)
+	requireStale(t, stale(t, path), 0)
+}
+
+func TestStaleSeesAUsedResultWrittenByTheOtherKeyOfItsTable(t *testing.T) {
+	t.Parallel()
+	path := colligoStudy(t, "study.sql", twoKeyTable, cohortTable)
+	write(t, path, "qc", "--key", "sample=S1", "reads=10")
+	write(t, path, "cohort", "--key", "name=all", "reads=10", "--input-result", "qc:sample=S1")
+	mustExec(t, path, `INSERT INTO qc_history (run_id, record_key, field, old_value, old_is_null, new_value, new_is_null, source, changed_at)
+		SELECT run_id, '[["id","1"]]', field, '10', 0, '99', 0, 'scribo', changed_at FROM qc_history`)
+	mustExec(t, path, "UPDATE qc SET reads = 99")
+
+	requireStale(t, stale(t, path), 1, `cohort	[["name","all"]]	reads	result_changed	qc:[["sample","S1"]]`)
 }
 
 func TestStaleFindsARecordByItsCanonicalKey(t *testing.T) {

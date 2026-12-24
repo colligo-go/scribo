@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/history"
 )
 
 type querier interface {
@@ -90,6 +91,63 @@ func readUniqueKeys(ctx context.Context, q querier, table string) ([][]string, e
 		keys = append(keys, []string{alias})
 	}
 	return sortedUnique(keys), nil
+}
+
+func (b *Backend) KeyInUse(ctx context.Context, table string) ([]string, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	key, err := keyInUse(ctx, b.read, table)
+	return key, translate(err)
+}
+
+func (t *Tx) KeyInUse(ctx context.Context, table string) ([]string, error) {
+	key, err := keyInUse(ctx, t.tx, table)
+	return key, translate(err)
+}
+
+func keyInUse(ctx context.Context, q querier, table string) ([]string, error) {
+	keys, err := readUniqueKeys(ctx, q, table)
+	if err != nil || len(keys) < 2 {
+		return nil, err
+	}
+	historyTable := historyTableName(table)
+	inHistory := "SELECT record_key FROM " + quoteIdent(historyTable) + " ORDER BY id"
+	used, err := firstKeyOf(ctx, q, keys, historyTable, inHistory+" LIMIT 1")
+	if err == nil && used == nil {
+		used, err = firstKeyOf(ctx, q, keys, historyTable, inHistory+" DESC")
+	}
+	if err == nil && used == nil {
+		used, err = firstKeyOf(ctx, q, keys, "result_inputs", `SELECT record_key FROM result_inputs WHERE result_table = ?1
+			UNION ALL
+			SELECT json_extract(input_root, '$[1]') FROM result_inputs
+			WHERE input_root BETWEEN '[' || json_quote(?1) || ',[' AND '[' || json_quote(?1) || ',]'`, table)
+	}
+	return used, err
+}
+
+func firstKeyOf(ctx context.Context, q querier, keys [][]string, table, recordKeys string, args ...any) ([]string, error) {
+	exists, err := tableExistsInAnyCase(ctx, q, table)
+	if err != nil || !exists {
+		return nil, err
+	}
+	rows, err := q.QueryContext(ctx, recordKeys, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var recordKey string
+		if err := rows.Scan(&recordKey); err != nil {
+			return nil, err
+		}
+		key, _ := history.ParseRecordKey(recordKey)
+		names := sortedKeyNames(key)
+		if slices.ContainsFunc(keys, func(unique []string) bool { return slices.Equal(unique, names) }) {
+			return names, nil
+		}
+	}
+	return nil, rows.Err()
 }
 
 func readTableColumns(ctx context.Context, q querier, table string) ([]tableColumn, error) {

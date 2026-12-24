@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -334,6 +335,58 @@ func TestIngestNeedsAUniqueSample(t *testing.T) {
 	path := newDB(t, strings.Replace(golden(t, fastpGolden), `  UNIQUE ("sample")`, `  "other" TEXT`, 1))
 
 	requireFailure(t, ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp"), 2, "no_unique_key")
+}
+
+func TestIngestIntoATableKeptByAnotherKeyWritesNothing(t *testing.T) {
+	t.Parallel()
+	path := newDB(t, golden(t, fastpGolden), "ALTER TABLE fastp_qc ADD COLUMN lane TEXT", "CREATE UNIQUE INDEX by_lane ON fastp_qc(lane)")
+	write(t, path, "fastp_qc", "--key", "lane=L1", "sample=HG001")
+	before := snapshot(t, path, "fastp_qc", "fastp_qc_history")
+
+	got := ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp")
+
+	requireFailure(t, got, 2, "key_mismatch")
+	if !strings.Contains(got.Stderr, "]: the records of fastp_qc are kept by (lane), not by (sample)\n") {
+		t.Errorf("stderr = %q", got.Stderr)
+	}
+	if after := snapshot(t, path, "fastp_qc", "fastp_qc_history"); after != before {
+		t.Errorf("a refused report changed the table:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+func TestIngestRefusesTwoSamplesThatAreOneRecord(t *testing.T) {
+	t.Parallel()
+	const accession, id = "SRR0000001", "f4cab35ccc55bec4c9d1606a9ea71d76"
+	for _, tt := range []struct {
+		name, mapSample, first, second, record string
+		database                               func(t *testing.T) string
+	}{
+		{"two spellings under a key that ignores case", "as-is", "S1", "s1", "S1", func(t *testing.T) string {
+			return newDB(t, "CREATE TABLE rnaseq_qc (sample TEXT COLLATE NOCASE UNIQUE, Mapped_Reads INTEGER, tool_version TEXT)")
+		}},
+		{"the accession and the id of one sample", "colligo", accession, id, accession, func(t *testing.T) string {
+			return colligoStudy(t, "study.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT")
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := tt.database(t)
+
+			got := ingestStudy(t, path, toolReport(t, map[string]string{tt.first: "10", tt.second: "20"}), "--map-sample", tt.mapSample)
+
+			requireFailure(t, got, 3, "duplicate_record")
+			want := fmt.Sprintf("%q and %q are the same record of rnaseq_qc\n→ both are [[\"sample\",%q]], and one would overwrite the other\n", tt.first, tt.second, tt.record)
+			if !strings.HasSuffix(got.Stderr, want) {
+				t.Errorf("stderr = %q, want %q", got.Stderr, want)
+			}
+			if left := count(t, path, "rnaseq_qc"); left != "0" {
+				t.Errorf("%s records after a refusal", left)
+			}
+			if made := scalar(t, path, "SELECT count(*) FROM sqlite_schema WHERE name = 'rnaseq_qc_history'"); made != "0" {
+				t.Error("a refused report made the history table")
+			}
+		})
+	}
 }
 
 func TestQueryReadsIngestedColumnsWithADot(t *testing.T) {

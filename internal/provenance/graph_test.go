@@ -20,8 +20,9 @@ type ledger struct {
 
 func (l ledger) InvalidatedFiles(context.Context) ([]db.InvalidFile, error) { return l.files, nil }
 func (l ledger) Edges(context.Context) ([]db.InputEdge, error)              { return l.edges, nil }
-func (l ledger) LastHistoryID(_ context.Context, table, recordKey string) (int64, error) {
-	return l.latest[recordKey], nil
+func (l ledger) Columns(context.Context, string) ([]db.Column, error)       { return nil, nil }
+func (l ledger) ChangedSince(_ context.Context, _ []db.Column, table, recordKey string, historyID int64) (bool, error) {
+	return l.latest[recordKey] > historyID, nil
 }
 
 func keyOf(name string) string { return `[["k","` + name + `"]]` }
@@ -73,6 +74,8 @@ func TestStalenessIsReachability(t *testing.T) {
 			map[string]string{"b": "x:result_changed>a>", "c": "x:result_changed>b>a>"}},
 		{"a result as it was used", []db.InputEdge{onResult("b", "x", "a", 5)}, map[string]int64{keyOf("a"): 5},
 			map[string]string{"b": ""}},
+		{"a result used before and after it changed", []db.InputEdge{onResult("b", "x", "a", 4), onResult("c", "x", "a", 5)}, map[string]int64{keyOf("a"): 5},
+			map[string]string{"b": "x:result_changed>a>", "c": ""}},
 		{"what changed comes before what is stale behind it", []db.InputEdge{onResult("b", "x", "a", 1), onFile("b", "x", "bad"), onFile("a", "x", "bad")}, nil,
 			map[string]string{"b": "x:file_superseded>bad"}},
 		{"the first of two causes", []db.InputEdge{onFile("a", "x", "bad"), onResult("a", "x", "z", 1)}, map[string]int64{keyOf("z"): 2},

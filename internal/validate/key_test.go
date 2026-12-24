@@ -15,6 +15,35 @@ func keyOf(names ...string) db.Key {
 	return key
 }
 
+func TestKeyInUse(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		used []string
+		key  db.Key
+		want string
+	}{
+		{"none used yet", nil, keyOf("sample"), ""},
+		{"the one used", []string{"replicate", "sample"}, keyOf("sample", "replicate"), ""},
+		{"another one", []string{"replicate", "sample"}, keyOf("id"), "the records of qc are kept by (replicate, sample), not by (id)"},
+		{"a part of it", []string{"replicate", "sample"}, keyOf("sample"), "the records of qc are kept by (replicate, sample), not by (sample)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := KeyInUse("qc", tt.used, tt.key)
+
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("KeyInUse = %v, want nil", err)
+				}
+				return
+			}
+			domain, ok := err.(*exitcode.Error)
+			if !ok || domain.Status != exitcode.Database || domain.Code != "key_mismatch" || domain.Message != tt.want {
+				t.Errorf("KeyInUse = %+v, want key_mismatch %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestKey(t *testing.T) {
 	composite := [][]string{{"replicate", "sample"}}
 	tests := []struct {

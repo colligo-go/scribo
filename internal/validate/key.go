@@ -2,6 +2,7 @@ package validate
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -48,6 +49,20 @@ func Key(table string, uniqueKeys [][]string, key db.Key) error {
 	return exitcode.New(exitcode.Database, exitcode.CodeKeyMismatch,
 		fmt.Sprintf("the key of %s is (%s); %s", table, strings.Join(closest, ", "), strings.Join(problems, "; ")),
 		context)
+}
+
+func KeyInUse(table string, used []string, key db.Key) error {
+	given := make([]string, 0, len(key))
+	for name := range key {
+		given = append(given, name)
+	}
+	sort.Strings(given)
+	if used == nil || slices.Equal(used, given) {
+		return nil
+	}
+	return exitcode.New(exitcode.Database, exitcode.CodeKeyMismatch,
+		fmt.Sprintf("the records of %s are kept by (%s), not by (%s)", table, strings.Join(used, ", "), strings.Join(given, ", ")),
+		"it is the unique key Scribo used first; with another one, a row would have two histories")
 }
 
 func difference(unique []string, given map[string]string) (missing, extra []string) {

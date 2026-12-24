@@ -93,6 +93,7 @@ type Backend interface {
     TableExists(ctx context.Context, table string) (bool, error)
     Tables(ctx context.Context) ([]string, error)
     UniqueKeys(ctx context.Context, table string) ([][]string, error)
+    KeyInUse(ctx context.Context, table string) ([]string, error)
     Columns(ctx context.Context, table string) ([]Column, error)
     EnsureContractTables(ctx context.Context) error
     EnsureHistoryTable(ctx context.Context, table string) error
@@ -107,7 +108,7 @@ type Backend interface {
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
     Edges(ctx context.Context) ([]InputEdge, error)
-    LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+    ChangedSince(ctx context.Context, columns []Column, table, recordKey string, historyID int64) (bool, error)
     HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
@@ -125,6 +126,7 @@ type Tx interface {
     CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
     AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
     LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
+    KeyInUse(ctx context.Context, table string) ([]string, error)
     Commit() error
     Rollback() error
 }
@@ -134,13 +136,13 @@ type Tx interface {
 
 `SelectRows` serves `query` and `export`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce` (§7). Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
 
-`HistoryOf`, `RecordExists`, `Runs` and `LastRowOfRun` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
+`HistoryOf`, `RecordExists`, `Runs`, `LastRowOfRun` and the `KeyInUse` of `Backend` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
 
 `TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
 
 While a `Tx` is open, every method of the `Backend` returns an `internal` error, because the pool holds one connection and the call would otherwise wait for ever. Every identifier that comes from the user is quoted with `quoteIdent` (double quotes, an embedded quote doubled); values always go as `?` parameters.
 
-`Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes.
+`Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes. `ChangedSince` compares the same two states for `stale` (§9), outside it, and says only whether they differ.
 
 `Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
 
@@ -382,8 +384,9 @@ The fields given as the key must be exactly the columns of one unique key of the
 
 - A key that is not exactly one of them → `key_mismatch`, exit 2, naming the closest unique key of the table (the one with the smallest symmetric difference; a tie goes to the first) and what is missing or extra, with its columns in alphabetical order: `the key of rnaseq_qc is (replicate, sample); replicate is missing`. With more than one unique key, the context lists them all: `unique keys: (id); (replicate, sample)`.
 - A table with no `UNIQUE` constraint and no `PRIMARY KEY` → `no_unique_key`, exit 2, suggesting one.
+- A table with more than one unique key is kept by the first one used: `id INTEGER PRIMARY KEY` beside `sample TEXT UNIQUE` names each row in two ways. Once the history of the table, or an edge of `result_inputs`, names a record of it by one key, any other is `key_mismatch`, exit 2: `the records of qc are kept by (sample), not by (id)`. One write cannot use two either. The key in use is read inside the transaction (§5), so two first writes at the same moment do not choose two. Where two were used before this rule, the one of the oldest history row stays. A key the table no longer has does not count, so rebuilding the table without the key in use is the way to change to another.
 
-Why: one row must have one `record_key`. A partial key (`sample` alone when the key is `sample, replicate`) still finds the row when only one matches, so the write succeeds, but its history goes under a second `record_key`; the record's history splits, and the next write with the full key reconciles a change that Scribo itself made. The rule holds for every command that takes `--key`: `upsert` and `log` in Slice 1, and every later one. `ambiguous_key` stays as a defence that this rule makes unreachable.
+Why: one row must have one `record_key`. A partial key (`sample` alone when the key is `sample, replicate`) still finds the row when only one matches, so the write succeeds, but its history goes under a second `record_key`; the record's history splits, and the next write with the full key reconciles a change that Scribo itself made. Two whole keys split it as well, and what was built on the record by one name would not see it change by the other. The rule holds for every command that takes `--key`: `upsert` and `log` in Slice 1, and every later one. `ambiguous_key` stays as a defence that this rule makes unreachable.
 
 ---
 
@@ -404,7 +407,8 @@ Validation outside the transaction. State and write inside.
 9.  EnsureContractTables, EnsureHistoryTable         once per process, cached
 10. BeginRun                                         returns run_id
 11. BeginTx                                          BEGIN IMMEDIATE
-12. SelectRow and ProjectedRow                       current and projected state, inside the transaction
+12. KeyInUse                                         another key in use (§4) → exit 2, key_mismatch
+    SelectRow and ProjectedRow                       current and projected state, inside the transaction
 13. reconcile divergence                             FieldChange with source=reconciled
 14. Upsert                                           FieldChange of the fields that changed
 15. evaluate rules (§8) over the resulting state     violation → exit 3, invariant_violated
@@ -438,7 +442,7 @@ An error before 10 writes nothing. An error from 11 on leaves the data table, it
 
 - Record deleted from outside (no row for the key) → a `reconciled` row per field with history, `new_value` NULL, unless the projected value is already NULL.
 
-`ProjectedRow` takes, per field, the `new_value` of the last history row of the record in `(changed_at, id)` order, with `ROW_NUMBER() OVER (PARTITION BY field ORDER BY changed_at DESC, id DESC)`. Values are compared in the stored, rendered form (§7): `94.30` written from outside over `94.3` in a `REAL` column is no change.
+`ProjectedRow` takes, per field, the `new_value` of the last history row of the record in `(changed_at, id)` order: it reads the rows in that order, the one of `idx_{table}_history_record`, and keeps the last of each field. Values are compared in the stored, rendered form (§7): `94.30` written from outside over `94.3` in a `REAL` column is no change.
 
 Reconciliation runs inside the transaction of the write, after `BeginTx` and before `Upsert`, and its rows carry the same `run_id` and the same `changed_at` as the write's own rows. They are appended first and so get the lower ids: the chain `old → new` of every field stays continuous, a `reconciled` row followed by the `scribo` row that starts from its `new_value`.
 
@@ -538,7 +542,9 @@ The last edges of a field replace the ones before: a result made again from the 
 
 ### Graph
 
-Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges`, `InvalidatedFiles` and the last history `id` of each result used as an input, and computes staleness by reverse search from the invalidated nodes: O(V + E) per command, with no persisted state. A cycle between results is no special case: it is stale only when something invalidated reaches it.
+Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in memory from `Edges`, `InvalidatedFiles` and `ChangedSince` for each result used as an input, and computes staleness by reverse search from the invalidated nodes: O(V + E) per command, with no persisted state. A cycle between results is no special case: it is stale only when something invalidated reaches it.
+
+A result changed after it was used when its history has a row later than the one in the edge. It also changed when the record is gone, or is not what its history says by the comparison of §6: someone changed it outside Scribo, and the `reconciled` row that says so comes only with the next write of that record. `stale` does not wait for that write, and stores nothing. What has no history cannot be compared: of a record that Scribo never wrote, only the removal is seen.
 
 The reasons are `file_stale`, `file_invalid` and `file_superseded` (the status Colligo gave the file), `identity_mismatch`, `sample_withdrawn` and `result_changed`. When more than one invalidates the same file, the first in this order is the one shown.
 
@@ -709,6 +715,7 @@ scribo ingest ngscheckmate --db DB output_all.txt
 `--map-sample colligo` resolves each MultiQC sample name as `--sample` does, and refuses the report with `unknown_sample` when one is not in the study: nothing is stored. Rows that name one FASTQ (`SRR0000001_1`), as FastQC gives them, are such names, so the module to import is one that names whole samples. Each sample then gets its FASTQs as inputs, as `--input` would (§9), and the `input.*` rules (§8) apply: they are the files of Colligo with format `fastq` for that accession, in any experiment, that Colligo has read and that no other file replaced. A sample without one is `input_not_found` (exit 4). A FASTQ modified after the report is `stale_results` (exit 3): Colligo writes a file when it fetches it, so a report older than the FASTQ was made from the one before, and linking it to the new one would call stale numbers current. The way out is to run the pipeline again, or `as-is`, which links nothing.
 
 - Every sample goes through `writer.UpsertMany`: steps 1–8 of §5 for every record before anything is begun (table, columns, the key rule of §4, so the table needs `UNIQUE ("sample")`, and the coercion of every value), then one `BeginRun`, one transaction in which each record, in sample order, is reconciled, upserted and given its history rows, one `Commit` and one `EndRun`. An error on any sample rolls back every sample and names it, and the metric when there is one: `sample HG003_father, metric "pct_duplication": …`. An error before the run writes nothing at all; an error inside it leaves the one failed run in `tool_runs`, as in §5.
+- Two samples of the report that are one record of the table → `duplicate_record`, exit 3, naming both, before anything is written: `"S1" and "s1" are the same record of rnaseq_qc`. It happens when the key ignores case (§4) and, with `--map-sample colligo`, when the report has a sample by its accession and by its id. One would overwrite the other, and nothing says which is right.
 - Every column the report gives values for must be a column of the table. Missing ones → `column_not_found`, exit 2, listing all of them (`2 columns do not exist in fastp_qc: pct_duplication, pct_surviving`), with the context `regenerate the table with scribo schema or add the columns with ALTER TABLE`; nothing is written. Columns of the table that the report does not have, and samples of the table that it does not list, are left as they are; so is a metric that a sample lacks or gives as `null`.
 - With `--module`, the version of each sample goes to `tool_version`. A sample without a version, in a report that has versions for others, leaves its `tool_version` as it is. A module with no version at all (STAR and FastQC in 1.30) leaves the column NULL on a new record and warns once with `tool_version_unknown`. Slice 4's `diff` counts a changed `tool_version` column as the cause `tool`.
 - Fields left out for being objects or lists produce one `metrics_skipped` warning naming them.
@@ -785,7 +792,7 @@ ERROR [<typed_code>]: <main message>
 → <context, line of the error, suggestion>
 ```
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`.
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 
@@ -816,7 +823,7 @@ Mandatory:
 
 - unit and batch atomicity: an error in the middle persists nothing; data table, history, `result_inputs` and `input_signals` identical before and after, and one new `tool_runs` row with a non-zero `exit_code`
 - concurrency: N processes writing the same record; every `old_value` of the history equal to the value immediately before in the order `(changed_at, id)`; `-race`
-- history and `record_key`: the key is independent of the order of the flags; values with `,`, `=`, `"` and `[` do not collide
+- history and `record_key`: the key is independent of the order of the flags; values with `,`, `=`, `"` and `[` do not collide; a table with two unique keys keeps the first one used, also when two processes start with one each
 - NULL: `FIELD=null` stores text; `--null FIELD` stores NULL; the history distinguishes the two
 - reconciliation: a write from outside with `sqlite3` generates `reconciled`; `--at` warns
 - affinity and untyped comparison
@@ -824,7 +831,7 @@ Mandatory:
 - contract: `tool_runs` with a divergent schema → `contract_mismatch` without writing
 - rules: `Mapped_Reads > input.reads` refused with exit 3 and a `suspect` signal stored; an `input.*` rule without Colligo → `rule_unavailable`
 - reading: a write that lands in the middle of a command that only reads is not half in its answer
-- staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain
+- staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain; a used result edited or deleted with `sqlite3` makes stale what was built on it
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: fixture with a change by input, by tool and with no cause; each one attributed correctly
 - `outliers`: a planted sample with a high `z` detected; a small group and zero MAD not evaluated

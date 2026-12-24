@@ -49,6 +49,13 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 	if err != nil {
 		return LogResult{}, err
 	}
+	used, err := backend.KeyInUse(ctx, req.Table)
+	if err != nil {
+		return LogResult{}, err
+	}
+	if err := validate.KeyInUse(req.Table, used, record.Key); err != nil {
+		return LogResult{}, err
+	}
 
 	var lastOfRun int64
 	wroteHere := true

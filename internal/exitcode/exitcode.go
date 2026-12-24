@@ -30,6 +30,7 @@ const (
 	CodeColumnNotFound     = "column_not_found"
 	CodeKeyNotFound        = "key_not_found"
 	CodeKeyAlreadyExists   = "key_already_exists"
+	CodeDuplicateRecord    = "duplicate_record"
 	CodeHistoryReconciled  = "history_reconciled"
 	CodeHistoryApproximate = "history_approximate"
 	CodeKeyMismatch        = "key_mismatch"
