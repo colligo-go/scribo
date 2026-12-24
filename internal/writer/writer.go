@@ -124,6 +124,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 	}
 
 	p := plan{columns: byName, records: make([]recordPlan, len(batch.Records))}
+	planned := make(map[string]string, len(batch.Records))
 	for i, record := range batch.Records {
 		if err := validate.Key(batch.Table, uniqueKeys, record.Key); err != nil {
 			return plan{}, err
@@ -154,6 +155,12 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 		if err != nil {
 			return plan{}, inRecord(record, "", err)
 		}
+		if name, repeated := planned[recordKey]; repeated {
+			return plan{}, exitcode.New(exitcode.Data, exitcode.CodeDuplicateRecord,
+				fmt.Sprintf("%q and %q are the same record of %s", name, record.Name, batch.Table),
+				fmt.Sprintf("both are %s, and one would overwrite the other", recordKey))
+		}
+		planned[recordKey] = record.Name
 		p.records[i] = recordPlan{Record: record, key: canonicalKey, recordKey: recordKey}
 	}
 	if p.rules, err = planRules(ctx, backend, batch, byName, warn); err != nil {

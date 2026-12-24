@@ -34,6 +34,7 @@ var Codes = []CodeInfo{
 	{CodeContractMismatch, Database, "a contract table differs from CONTRACT.md"},
 	{CodeKeyNotFound, Data, "no record has this key"},
 	{CodeKeyAlreadyExists, Data, "the record already exists and --insert-only was given"},
+	{CodeDuplicateRecord, Data, "two samples of a report are the same record of the table"},
 	{CodeInvalidValue, Data, "a value does not fit its column"},
 	{CodeUnknownSample, Data, "the sample is not in Colligo's samples"},
 	{CodeInvariantViolated, Data, "a rule of scribo.rules.toml is violated"},

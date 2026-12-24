@@ -48,7 +48,8 @@ func newIngestMultiQCCommand(options *globalOptions) *cobra.Command {
 		Long: `Write the per-sample metrics of multiqc_data.json to an existing table, one
 record per sample keyed by the MultiQC sample name, verbatim. Every sample is
 written in one transaction and one run: an error on any sample writes
-nothing, and names the sample and the metric.
+nothing, and names the sample and the metric. Two samples that are the same
+record of the table are an error too.
 
 Without --module it writes the General Statistics, as columns named
 <module>.<metric>; with --module NAME, every per-sample field of that module,
