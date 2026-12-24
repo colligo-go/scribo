@@ -32,6 +32,7 @@ scribo/
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
 │   └── exitcode/           statuses, typed codes and their messages
+├── e2e/                    tests that run the compiled binary
 └── testdata/
 ```
 

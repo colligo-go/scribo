@@ -1,4 +1,4 @@
-package main
+package e2e
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	generalGolden = "testdata/multiqc/general.sql"
-	fastpGolden   = "testdata/multiqc/fastp.sql"
+	generalGolden = "../testdata/multiqc/general.sql"
+	fastpGolden   = "../testdata/multiqc/fastp.sql"
 )
 
 func golden(t *testing.T, path string) string {

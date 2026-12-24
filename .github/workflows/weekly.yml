@@ -23,4 +23,4 @@ jobs:
         run: bash .github/fuzz.sh 5m
 
       - name: Concurrency, repeated
-        run: go test -race -count=20 -timeout 60m -run 'TestConcurrent' .
+        run: go test -race -count=20 -timeout 60m -run 'TestConcurrent' ./e2e

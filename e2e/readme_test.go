@@ -1,4 +1,4 @@
-package main
+package e2e
 
 import (
 	"os"
@@ -57,7 +57,7 @@ func TestReadmeQuickStartRuns(t *testing.T) {
 
 func readmeSection(t *testing.T, heading string) []string {
 	t.Helper()
-	readme, err := os.ReadFile("README.md")
+	readme, err := os.ReadFile("../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}

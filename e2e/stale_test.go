@@ -1,4 +1,4 @@
-package main
+package e2e
 
 import (
 	"encoding/csv"
@@ -319,7 +319,7 @@ func readSheet(t *testing.T, path string) [][]string {
 
 func requireRnaseqAccepts(t *testing.T, rows [][]string) {
 	t.Helper()
-	content, err := os.ReadFile("testdata/nf-core/rnaseq-3.28.0-schema_input.json")
+	content, err := os.ReadFile("../testdata/nf-core/rnaseq-3.28.0-schema_input.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package e2e
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const multiqcFixture = "testdata/multiqc/multiqc_data.json"
+const multiqcFixture = "../testdata/multiqc/multiqc_data.json"
 
 func TestFixtureCarriesNoLocalPath(t *testing.T) {
 	t.Parallel()

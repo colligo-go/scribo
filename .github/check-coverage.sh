@@ -46,7 +46,7 @@ mkdir -p "$work/unit" "$work/integ" "$work/merged"
 pkg=github.com/colligo-go/scribo/...
 
 go test -count=1 -covermode=atomic -coverpkg="$pkg" ./internal/... ./cmd -args -test.gocoverdir="$work/unit"
-SCRIBO_COVERDIR=1 GOCOVERDIR="$work/integ" go test -count=1 -timeout 30m .
+SCRIBO_COVERDIR=1 GOCOVERDIR="$work/integ" go test -count=1 -timeout 30m ./e2e
 go tool covdata merge -i="$work/unit,$work/integ" -o="$work/merged"
 go tool covdata textfmt -i="$work/merged" -o="$work/profile.txt"
 go tool cover -func="$work/profile.txt" >"$work/func.txt"

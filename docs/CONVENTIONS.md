@@ -70,7 +70,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 ## Tests
 
-**Integration of the complete binary.** Run the binary in a subprocess and check database, stdout, stderr and exit code. Unit tests only for complex isolated logic: value parsing, affinity coercion, construction of `record_key`.
+**Integration of the complete binary, in `e2e/`.** Run the binary in a subprocess and check database, stdout, stderr and exit code. Unit tests only for complex isolated logic: value parsing, affinity coercion, construction of `record_key`; they stay beside the code they test.
 
 **The binary under test is built with `-race`.** `go test -race` instruments only the test process, not a binary it runs as a subprocess; without the flag, a data race in Scribo itself goes unseen.
 
