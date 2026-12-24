@@ -13,7 +13,6 @@ import (
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/history"
 	"github.com/colligo-go/scribo/internal/rules"
-	"github.com/colligo-go/scribo/internal/run"
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
@@ -27,7 +26,7 @@ type Request struct {
 	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
-	ArgvShape   string
+	Run         db.RunMeta
 }
 
 type Record struct {
@@ -46,7 +45,7 @@ type Batch struct {
 	Rules       Rules
 	Mode        db.WriteMode
 	BusyTimeout int
-	ArgvShape   string
+	Run         db.RunMeta
 	ColumnsHint string
 }
 
@@ -75,7 +74,7 @@ func Upsert(ctx context.Context, backend db.Backend, req Request, warn func(exit
 }
 
 func UpsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(exitcode.Warning)) error {
-	return run.Interrupted(ctx, upsertMany(ctx, backend, batch, warn))
+	return exitcode.Interrupted(ctx, upsertMany(ctx, backend, batch, warn))
 }
 
 func (r Request) batch() Batch {
@@ -87,13 +86,13 @@ func (r Request) batch() Batch {
 		Rules:       r.Rules,
 		Mode:        r.Mode,
 		BusyTimeout: r.BusyTimeout,
-		ArgvShape:   r.ArgvShape,
+		Run:         r.Run,
 	}
 }
 
 func DryRun(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) ([]Change, error) {
 	changes, err := dryRun(ctx, backend, req, warn)
-	return changes, run.Interrupted(ctx, err)
+	return changes, exitcode.Interrupted(ctx, err)
 }
 
 func open(ctx context.Context, backend db.Backend, path string, busyTimeout int, warn func(exitcode.Warning)) error {
@@ -196,15 +195,15 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 		return err
 	}
 
-	meta := run.Meta(batch.ArgvShape, "")
+	meta := batch.Run
 	meta.ConfigHash = p.rules.hash
 	runID, err := backend.BeginRun(ctx, meta)
 	if err != nil {
 		return err
 	}
 	var checked verdict
-	writeErr := run.Interrupted(ctx, write(ctx, backend, batch, p, runID, &checked, warn))
-	endCtx, cancel := run.EndContext(ctx)
+	writeErr := exitcode.Interrupted(ctx, write(ctx, backend, batch, p, runID, &checked, warn))
+	endCtx, cancel := endContext(ctx)
 	defer cancel()
 	if writeErr != nil {
 		if checked.refused {

@@ -1,11 +1,8 @@
-package run
+package cli
 
 import (
-	"context"
 	"runtime"
 	"testing"
-	"testing/synctest"
-	"time"
 )
 
 func TestArgvShape(t *testing.T) {
@@ -25,7 +22,7 @@ func TestArgvShape(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ArgvShape(tt.path, tt.flags, tt.positional); got != tt.want {
+			if got := shapeOf(tt.path, tt.flags, tt.positional); got != tt.want {
 				t.Errorf("got %s, want %s", got, tt.want)
 			}
 		})
@@ -34,14 +31,14 @@ func TestArgvShape(t *testing.T) {
 
 func TestArgvShapeDoesNotReorderTheCallersSlice(t *testing.T) {
 	flags := []string{"b", "a"}
-	ArgvShape("scribo x", flags, 0)
+	shapeOf("scribo x", flags, 0)
 	if flags[0] != "b" || flags[1] != "a" {
 		t.Errorf("caller's slice was reordered: %v", flags)
 	}
 }
 
 func TestMeta(t *testing.T) {
-	meta := Meta(`{"command":"scribo x","flags":[],"args":0}`, "align")
+	meta := runMeta(`{"command":"scribo x","flags":[],"args":0}`, "align")
 
 	if meta.GoVersion != runtime.Version() {
 		t.Errorf("GoVersion = %q, want %q", meta.GoVersion, runtime.Version())
@@ -54,52 +51,5 @@ func TestMeta(t *testing.T) {
 	}
 	if meta.Step != "align" || meta.ArgvShape == "" {
 		t.Errorf("Step or ArgvShape not carried over: %+v", meta)
-	}
-}
-
-func TestEndContextIsLimitedOnlyByASignal(t *testing.T) {
-	tests := []struct {
-		name          string
-		signalledWhen string
-	}{
-		{"signal while the run is being closed", "during"},
-		{"signal before the run is closed", "before"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				ctx, signal := context.WithCancel(context.Background())
-				defer signal()
-				if tt.signalledWhen == "before" {
-					signal()
-				}
-				endCtx, release := EndContext(ctx)
-				defer release()
-
-				if tt.signalledWhen == "during" {
-					time.Sleep(time.Hour)
-					if err := endCtx.Err(); err != nil {
-						t.Fatalf("an hour without a signal: %v, want no limit", err)
-					}
-					signal()
-				}
-				time.Sleep(endRunTimeout - time.Millisecond)
-				if err := endCtx.Err(); err != nil {
-					t.Errorf("%v after the signal: %v, want time left", endRunTimeout-time.Millisecond, err)
-				}
-				time.Sleep(2 * time.Millisecond)
-				if endCtx.Err() == nil {
-					t.Errorf("still open %v after the signal", endRunTimeout+time.Millisecond)
-				}
-			})
-		})
-	}
-}
-
-func TestReleasingAnEndContextEndsIt(t *testing.T) {
-	endCtx, release := EndContext(context.Background())
-	release()
-	if endCtx.Err() == nil {
-		t.Error("still open after it was released")
 	}
 }

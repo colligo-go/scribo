@@ -107,7 +107,7 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 			if outputFormat != "tsv" && outputFormat != "json" {
 				return usageFor("upsert", "--format must be tsv or json, not %q", outputFormat)
 			}
-			request.ArgvShape = argvShape(command, args)
+			request.Run = runMeta(argvShape(command, args), "")
 			stderr := command.ErrOrStderr()
 			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
 			if dryRun {

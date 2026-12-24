@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
-	"github.com/colligo-go/scribo/internal/run"
 	"github.com/spf13/cobra"
 )
 
@@ -24,7 +23,7 @@ func newRootCommand() *cobra.Command {
 		Use:           "scribo",
 		Short:         "Ledger of pipeline results: values per sample, with provenance and staleness",
 		Args:          cobra.NoArgs,
-		Version:       run.Version(),
+		Version:       versionText(),
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(command *cobra.Command, _ []string) error {

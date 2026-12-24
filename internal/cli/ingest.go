@@ -100,7 +100,7 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				Rules:       chosenRules,
 				Mode:        db.ModeUpsert,
 				BusyTimeout: options.busyTimeout,
-				ArgvShape:   argvShape(command, args),
+				Run:         runMeta(argvShape(command, args), ""),
 				ColumnsHint: regenerateHint,
 			}
 			if mapSample == "colligo" {
