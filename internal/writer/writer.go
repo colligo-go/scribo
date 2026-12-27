@@ -136,7 +136,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 			record.Key = maps.Clone(record.Key)
 			record.Key[batch.SampleField] = db.Value{Raw: accession}
 			if !batch.MadeAt.IsZero() {
-				if record.Inputs, err = fastqsOf(ctx, backend, batch, accession); err != nil {
+				if record.Inputs, err = inputsOf(ctx, backend, batch, accession); err != nil {
 					return plan{}, inRecord(record, "", err)
 				}
 			}
@@ -470,15 +470,14 @@ func reconciledRecordsWarning(table string, found []reconciledRecord) exitcode.W
 }
 
 func inRecord(record Record, field string, err error) error {
-	var domain *exitcode.Error
-	if record.Name == "" || !errors.As(err, &domain) {
+	if record.Name == "" {
 		return err
 	}
 	where := describeKey(record.Key)
 	if field != "" {
 		where += fmt.Sprintf(", metric %q", field)
 	}
-	return exitcode.New(domain.Status, domain.Code, where+": "+domain.Message, domain.Context)
+	return exitcode.In(where, err)
 }
 
 func describeKey(key db.Key) string {

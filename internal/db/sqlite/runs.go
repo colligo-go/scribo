@@ -1,12 +1,10 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -29,7 +27,7 @@ func (b *Backend) BeginRun(ctx context.Context, meta db.RunMeta) (int64, error) 
 	if err := b.guard(); err != nil {
 		return 0, err
 	}
-	shape, err := encodeShape(meta.ArgvShape)
+	shape, err := db.CanonicalJSON(meta.ArgvShape)
 	if err != nil {
 		return 0, translate(err)
 	}
@@ -49,14 +47,6 @@ func (b *Backend) BeginRun(ctx context.Context, meta db.RunMeta) (int64, error) 
 		return err
 	})
 	return runID, translate(err)
-}
-
-func encodeShape(shape db.CommandShape) (string, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(shape)
-	return strings.TrimSuffix(buffer.String(), "\n"), err
 }
 
 func declaredIn(argvShape string) []string {

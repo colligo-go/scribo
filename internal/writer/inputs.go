@@ -40,7 +40,7 @@ func (p inputPlan) isResult() bool {
 }
 
 func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []recordPlan, warn func(exitcode.Warning)) error {
-	files := map[string]provenance.File{}
+	roots := map[string]string{}
 	for i := range records {
 		record := &records[i]
 		for _, input := range record.Inputs {
@@ -52,48 +52,65 @@ func planInputs(ctx context.Context, backend db.Backend, batch Batch, records []
 				record.inputs = append(record.inputs, planned)
 				continue
 			}
-			file, known := files[input.Path]
+			root, known := roots[input.Path]
 			if !known {
 				var err error
-				if file, err = provenance.ResolveFile(ctx, backend, batch.DB, input.Path); err != nil {
+				if root, err = rootOf(ctx, backend, batch.DB, input.Path, warn); err != nil {
 					return inRecord(record.Record, "", err)
 				}
-				files[input.Path] = file
-				if file.Unverified != "" {
-					warn(exitcode.Warning{
-						Code:    exitcode.CodeInputUnverified,
-						Message: fmt.Sprintf("input %s is not under custody: %s", input.Path, file.Unverified),
-						Context: "its root was computed from the bytes; Colligo will not tell when they change",
-					})
-				}
+				roots[input.Path] = root
 			}
-			record.inputs = append(record.inputs, inputPlan{field: input.Field, path: input.Path, root: file.Root})
+			record.inputs = append(record.inputs, inputPlan{field: input.Field, path: input.Path, root: root})
 		}
 	}
 	return nil
 }
 
-func fastqsOf(ctx context.Context, backend db.Backend, batch Batch, accession string) ([]Input, error) {
+func rootOf(ctx context.Context, backend db.Backend, database, path string, warn func(exitcode.Warning)) (string, error) {
+	file, err := provenance.ResolveFile(ctx, backend, database, path)
+	if err == nil && file.Unverified != "" {
+		warn(exitcode.Warning{
+			Code:    exitcode.CodeInputUnverified,
+			Message: fmt.Sprintf("input %s is not under custody: %s", path, file.Unverified),
+			Context: "its root was computed from the bytes; Colligo will not tell when they change",
+		})
+	}
+	return file.Root, err
+}
+
+func fastqsOf(ctx context.Context, backend db.Backend, accession string) ([]db.Fastq, error) {
 	fastqs, err := backend.FastqsOf(ctx, accession)
-	if err != nil {
-		return nil, err
-	}
-	fastqs = slices.DeleteFunc(fastqs, func(fastq db.Fastq) bool { return fastq.Root == "" })
+	return slices.DeleteFunc(fastqs, func(fastq db.Fastq) bool { return fastq.Root == "" }), err
+}
+
+func pathsOf(database string, fastqs []db.Fastq, madeAt time.Time, otherwise string) ([]string, error) {
 	if len(fastqs) == 0 {
-		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound,
-			"Colligo holds no FASTQ of this sample", "fetch it with Colligo, or import the report with its own sample names")
+		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound, "Colligo holds no FASTQ of this sample", otherwise)
 	}
-	inputs := make([]Input, len(fastqs))
+	paths := make([]string, len(fastqs))
 	for i, fastq := range fastqs {
-		inputs[i].Path = filepath.Join(filepath.Dir(batch.DB), filepath.FromSlash(fastq.Path))
-		info, err := os.Stat(inputs[i].Path)
-		if err == nil && info.ModTime().After(batch.MadeAt) {
+		paths[i] = filepath.Join(filepath.Dir(database), filepath.FromSlash(fastq.Path))
+		info, err := os.Stat(paths[i])
+		if err == nil && info.ModTime().After(madeAt) {
 			return nil, exitcode.New(exitcode.Data, exitcode.CodeStaleResults,
-				fmt.Sprintf("%s is newer than the results, so they were made from another file", inputs[i].Path),
+				fmt.Sprintf("%s is newer than the results, so they were made from another file", paths[i]),
 				"run the pipeline again on the new file")
 		}
 	}
-	return inputs, nil
+	return paths, nil
+}
+
+func inputsOf(ctx context.Context, backend db.Backend, batch Batch, accession string) ([]Input, error) {
+	fastqs, err := fastqsOf(ctx, backend, accession)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := pathsOf(batch.DB, fastqs, batch.MadeAt, "fetch it with Colligo, or import the report with its own sample names")
+	inputs := make([]Input, len(paths))
+	for i, path := range paths {
+		inputs[i].Path = path
+	}
+	return inputs, err
 }
 
 func planResult(ctx context.Context, backend db.Backend, table, recordKey string, input Input) (inputPlan, error) {

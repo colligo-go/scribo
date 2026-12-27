@@ -1,7 +1,6 @@
 package reader
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -56,7 +55,9 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		warn(warning)
 	}
 	if req.Signals {
-		if err := requirePublic(ctx, backend); err != nil {
+		err := validate.PublicStudy(ctx, backend, "--signal is only for a study that Colligo records as public",
+			"a mark holds the key of the record, which may be the real name of a sample")
+		if err != nil {
 			return OutliersResult{}, err
 		}
 	}
@@ -227,15 +228,6 @@ func medianOf(numbers []*big.Rat) *big.Rat {
 	return sum.Quo(sum, big.NewRat(2, 1))
 }
 
-func requirePublic(ctx context.Context, backend db.Backend) error {
-	public, err := backend.IsPublic(ctx)
-	if err != nil || public {
-		return err
-	}
-	return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, "--signal is only for a study that Colligo records as public",
-		"a mark holds the key of the record, which may be the real name of a sample")
-}
-
 func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, found []Outlier, warn func(exitcode.Warning)) ([]db.Signal, error) {
 	graph, err := provenance.LoadGraph(ctx, backend)
 	if err != nil {
@@ -302,9 +294,5 @@ func detailOf(req OutliersRequest, outlier Outlier) (string, error) {
 			detail["group"] = nil
 		}
 	}
-	var out bytes.Buffer
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(detail)
-	return strings.TrimSuffix(out.String(), "\n"), err
+	return db.CanonicalJSON(detail)
 }

@@ -118,3 +118,11 @@ func tableNotFound(ctx context.Context, backend db.Backend, table string) error 
 	return exitcode.New(exitcode.Database, exitcode.CodeTableNotFound,
 		fmt.Sprintf("table %s does not exist", table), TableSuggestion(table, data))
 }
+
+func PublicStudy(ctx context.Context, backend db.Backend, message, reason string) error {
+	public, err := backend.IsPublic(ctx)
+	if err != nil || public {
+		return err
+	}
+	return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, message, reason)
+}

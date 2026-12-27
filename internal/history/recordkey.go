@@ -1,11 +1,9 @@
 package history
 
 import (
-	"bytes"
 	"encoding/json"
 	"sort"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -41,7 +39,7 @@ func RecordKey(columns map[string]db.Column, key db.Key) (string, error) {
 		pairs = append(pairs, []any{name, value.Raw})
 	}
 
-	return encode(pairs)
+	return db.CanonicalJSON(pairs)
 }
 
 func ParseRecordKey(recordKey string) (db.Key, bool) {
@@ -67,7 +65,7 @@ func ParseRecordKey(recordKey string) (db.Key, bool) {
 }
 
 func ResultRoot(table, recordKey string, lastID int64) (string, error) {
-	return encode([]any{table, json.RawMessage(recordKey), lastID})
+	return db.CanonicalJSON([]any{table, json.RawMessage(recordKey), lastID})
 }
 
 func ParseResultRoot(root string) (table, recordKey string, lastID int64, err error) {
@@ -81,17 +79,6 @@ func ParseResultRoot(root string) (table, recordKey string, lastID int64, err er
 			"result_inputs holds an input that is not the one of CONTRACT.md §3: "+root, "")
 	}
 	return table, string(parts[1]), lastID, nil
-}
-
-func encode(value any) (string, error) {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return "", exitcode.New(exitcode.System, exitcode.CodeInternal,
-			"cannot encode a record: "+err.Error(), "")
-	}
-	return strings.TrimSuffix(buffer.String(), "\n"), nil
 }
 
 func invalidUTF8(what string) *exitcode.Error {
