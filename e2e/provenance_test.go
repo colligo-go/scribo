@@ -11,7 +11,10 @@ import (
 	"github.com/colligo-go/scribo/internal/db/dbtest"
 )
 
-const studyTable = `CREATE TABLE rnaseq_qc (sample TEXT, Mapped_Reads INTEGER, Assigned_Reads INTEGER, Alignment_Rate REAL, note TEXT, UNIQUE(sample))`
+const (
+	studyTable = `CREATE TABLE rnaseq_qc (sample TEXT, Mapped_Reads INTEGER, Assigned_Reads INTEGER, Alignment_Rate REAL, note TEXT, UNIQUE(sample))`
+	addVersion = "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT"
+)
 
 func colligoStudy(t *testing.T, dump string, statements ...string) string {
 	t.Helper()

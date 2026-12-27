@@ -22,11 +22,10 @@ type Column struct {
 }
 
 type Table struct {
-	Columns    []Column
-	Rows       map[string]map[string]string
-	Versions   map[string]string
-	HasVersion bool
-	Skipped    []string
+	Columns  []Column
+	Rows     map[string]map[string]string
+	Versions map[string]string
+	Skipped  []string
 }
 
 func (t Table) Samples() []string {
@@ -177,7 +176,6 @@ func (r *Report) Module(name string) (Table, error) {
 		}
 	}
 	table.Versions = versions
-	table.HasVersion = len(versions) > 0
 	return table, nil
 }
 

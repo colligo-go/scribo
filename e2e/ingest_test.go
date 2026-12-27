@@ -428,7 +428,7 @@ func TestIngestRefusesTwoSamplesThatAreOneRecord(t *testing.T) {
 			return newDB(t, "CREATE TABLE rnaseq_qc (sample TEXT COLLATE NOCASE UNIQUE, Mapped_Reads INTEGER, tool_version TEXT)")
 		}},
 		{"the accession and the id of one sample", "colligo", accession, id, accession, func(t *testing.T) string {
-			return colligoStudy(t, "study.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT")
+			return colligoStudy(t, "study.sql", studyTable, addVersion)
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

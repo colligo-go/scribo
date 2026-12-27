@@ -24,7 +24,7 @@ The first `upsert` creates the record, the second changes one value, and `log` l
 
 ## From a MultiQC report
 
-Everyone who runs nf-core already has a `multiqc_data.json`. `schema` prints a table for it, which you review and create, and `ingest multiqc` writes every sample in one transaction. `--module fastp` takes every per-sample field of fastp, reads before and after filtering included, with the fastp version; without `--module` you get the General Statistics. `testdata/multiqc/multiqc_data.json` in this repository is a real report to try it on.
+Everyone who runs nf-core already has a `multiqc_data.json`. `schema` prints a table for it, which you review and create, and `ingest multiqc` writes every sample in one transaction. `--module fastp` takes every per-sample field of fastp, reads before and after filtering included, with the fastp version; without `--module` you get the General Statistics. For a tool that leaves no version in the report, such as STAR, it is read from `multiqc_software_versions.txt`, which MultiQC writes beside it for a pipeline such as nf-core/rnaseq, or given with `--tool-version`. `testdata/multiqc/multiqc_data.json` in this repository is a real report to try it on.
 
 ```sh
 scribo schema --from-multiqc multiqc_data.json --table fastp_qc --module fastp > fastp_qc.sql

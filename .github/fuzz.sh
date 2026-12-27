@@ -13,6 +13,7 @@ targets=(
   FuzzEscape:./internal/cli
   FuzzParseRules:./internal/rules
   FuzzMultiQCRead:./internal/multiqc
+  FuzzSoftwareVersions:./internal/multiqc
   FuzzSchemaTSV:./internal/schema
 )
 declared=$(grep -rhoE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' . | sed 's/^func //' | sort)

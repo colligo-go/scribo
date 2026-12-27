@@ -279,19 +279,21 @@ func TestIngestLinksNoFastqThatColligoHasNotReadYet(t *testing.T) {
 	pending := `INSERT INTO files (id, sample_id, origin, url, path, format, status, created_at, updated_at)
 		SELECT 'pending', sample_id, origin, 'another', 'ena/PRJEB0001/SRR0000003_extra.fastq.gz', 'fastq', 'pending', created_at, updated_at
 		FROM files WHERE path LIKE '%SRR0000003.fastq.gz'`
-	path := colligoStudy(t, "study.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT", pending)
+	path := colligoStudy(t, "study.sql", studyTable, addVersion, pending)
 
 	got := ingestStudy(t, path, toolReport(t, map[string]string{"SRR0000003": "20"}))
 
 	if got.ExitCode != 0 {
 		t.Fatalf("%+v, want a success", got)
 	}
-	requireEdges(t, path, `1 rnaseq_qc [["sample","SRR0000003"]] Mapped_Reads file ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c`)
+	requireEdges(t, path,
+		`1 rnaseq_qc [["sample","SRR0000003"]] Mapped_Reads file ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c`,
+		`1 rnaseq_qc [["sample","SRR0000003"]] tool_version file ae34dc241eaef38f8cdfe5b792540ca7849598ccee6bb5d1d8b390fcaed03c1c`)
 }
 
 func TestIngestLinksEachSampleOfTheStudyToItsFastqs(t *testing.T) {
 	t.Parallel()
-	path := colligoStudy(t, "replaced.sql", studyTable, "ALTER TABLE rnaseq_qc ADD COLUMN tool_version TEXT")
+	path := colligoStudy(t, "replaced.sql", studyTable, addVersion)
 	writeRules(t, path, studyRules)
 	report := toolReport(t, map[string]string{"SRR0000001": "80", "401001d2dc26449c51c603c25f864482": "31"})
 
@@ -306,13 +308,15 @@ func TestIngestLinksEachSampleOfTheStudyToItsFastqs(t *testing.T) {
 	const newRoot = "32a688c71ae9"
 	rows := query(t, path, "SELECT record_key, field, input_kind, input_root FROM result_inputs ORDER BY id")
 	want := [][]string{
-		{`[["sample","SRR0000002"]]`, newRoot}, {`[["sample","SRR0000001"]]`, mateOne}, {`[["sample","SRR0000001"]]`, mateTwo},
+		{`[["sample","SRR0000002"]]`, "Mapped_Reads", newRoot}, {`[["sample","SRR0000002"]]`, "tool_version", newRoot},
+		{`[["sample","SRR0000001"]]`, "Mapped_Reads", mateOne}, {`[["sample","SRR0000001"]]`, "Mapped_Reads", mateTwo},
+		{`[["sample","SRR0000001"]]`, "tool_version", mateOne}, {`[["sample","SRR0000001"]]`, "tool_version", mateTwo},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("edges = %v", rows)
 	}
 	for i, row := range rows {
-		if row[0] != want[i][0] || row[1] != "Mapped_Reads" || row[2] != "file" || !strings.HasPrefix(row[3], want[i][1]) {
+		if row[0] != want[i][0] || row[1] != want[i][1] || row[2] != "file" || !strings.HasPrefix(row[3], want[i][2]) {
 			t.Errorf("edge %d = %v, want %v", i, row, want[i])
 		}
 	}
@@ -358,6 +362,7 @@ func TestIngestWithMapSampleRefusals(t *testing.T) {
 			t.Parallel()
 			path := dbtest.ColligoStudy(t, "study.sql")
 			mustExec(t, path, studyTable)
+			mustExec(t, path, addVersion)
 			report := toolReport(t, tt.samples)
 			if tt.prepare != nil {
 				tt.prepare(t, path, report)
@@ -372,7 +377,7 @@ func TestIngestWithMapSampleRefusals(t *testing.T) {
 			}
 		})
 	}
-	alone := newDB(t, studyTable)
+	alone := newDB(t, studyTable, addVersion)
 	requireFailure(t, ingestStudy(t, alone, toolReport(t, known)), 2, "colligo_required")
 	as := ingestStudy(t, alone, toolReport(t, known), "--map-sample", "as-is")
 	if as.ExitCode != 0 || count(t, alone, "result_inputs") != "0" {
