@@ -1,6 +1,7 @@
 package exitcode
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -60,6 +61,11 @@ const (
 	CodeMetricsSkipped     = "metrics_skipped"
 	CodeInputUnverified    = "input_unverified"
 	CodeSheetIncomplete    = "sheet_incomplete"
+	CodeRunUnchanged       = "run_unchanged"
+	CodeNotEvaluated       = "not_evaluated"
+	CodeOutlierUnmarked    = "outlier_unmarked"
+	CodeRestrictedStudy    = "restricted_study"
+	CodeIdentityMismatch   = "identity_mismatch"
 )
 
 type Error struct {
@@ -79,6 +85,14 @@ func (e *Error) Error() string {
 
 func (e *Error) Format() string {
 	return formatted("ERROR", e.Code, e.Message, e.Context)
+}
+
+func In(where string, err error) error {
+	var domain *Error
+	if !errors.As(err, &domain) {
+		return err
+	}
+	return New(domain.Status, domain.Code, where+": "+domain.Message, domain.Context)
 }
 
 type Warning struct {

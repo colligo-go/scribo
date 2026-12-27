@@ -120,3 +120,89 @@ func TestReadmeMultiQCRuns(t *testing.T) {
 		t.Errorf("query output = %q", output)
 	}
 }
+
+func TestReadmeDiffRuns(t *testing.T) {
+	t.Parallel()
+	lines := readmeSection(t, "What changed between two runs, and why")
+	if len(lines) != 1 {
+		t.Fatalf("the section has %d lines, want 1", len(lines))
+	}
+	path := newDB(t, golden(t, fastpGolden))
+	requireSuccess(t, ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp"))
+	changed := alteredFixture(t, "fastp", "HG001", "after_filtering_q30_rate", "0.5")
+	requireSuccess(t, ingest(t, path, "fastp_qc", changed, "--module", "fastp"))
+	args := strings.Fields(lines[0])[1:]
+	for i := range args {
+		if i > 0 && args[i-1] == "--db" {
+			args[i] = path
+		}
+	}
+
+	got := requireOutput(t, runScribo(t, args...))
+
+	if !strings.HasPrefix(got, diffHeader+"[[\"sample\",\"HG001\"]]\tafter_filtering_q30_rate\t") || strings.Count(got, "\n") != 2 {
+		t.Errorf("output = %q, want the one value that changed", got)
+	}
+}
+
+func TestReadmeOutliersRuns(t *testing.T) {
+	t.Parallel()
+	lines := readmeSection(t, "The sample that does not look like the others")
+	if len(lines) != 2 {
+		t.Fatalf("the section has %d lines, want 2", len(lines))
+	}
+	path := colligoStudy(t, "study.sql", golden(t, fastpGolden),
+		"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9) INSERT INTO fastp_qc (sample, after_filtering_q30_rate) SELECT 'S' || i, 0.9 + i / 1000.0 FROM n")
+	requireSuccess(t, runScribo(t, "upsert", "--db", path, "--table", "fastp_qc", "--sample", "SRR0000001", "after_filtering_q30_rate=0.05",
+		"--input", fastq(path, "SRR0000001_1.fastq.gz"), "--input", fastq(path, "SRR0000001_2.fastq.gz")))
+	for _, line := range lines {
+		if got := signals(t, path); got != "" {
+			t.Errorf("signals before %q: %s", line, got)
+		}
+		args := strings.Fields(line)[1:]
+		for i := range args {
+			if i > 0 && args[i-1] == "--db" {
+				args[i] = path
+			}
+		}
+
+		got := requireOutput(t, runScribo(t, args...))
+
+		if !strings.HasPrefix(got, outliersHeader+"[[\"sample\",\"SRR0000001\"]]\tafter_filtering_q30_rate\t0.05\t") || strings.Count(got, "\n") != 2 {
+			t.Errorf("%q printed %q, want the one sample", line, got)
+		}
+	}
+	if got := signals(t, path); !strings.Contains(got, mateOne+" suspect") || !strings.Contains(got, mateTwo+" suspect") {
+		t.Errorf("signals = %s, want both FASTQs", got)
+	}
+}
+
+func TestReadmeIdentityRuns(t *testing.T) {
+	t.Parallel()
+	lines := readmeSection(t, "Samples that were swapped")
+	if len(lines) != 3 {
+		t.Fatalf("the section has %d lines, want 3", len(lines))
+	}
+	path := writtenStudy(t, "study.sql")
+	files := map[string]string{
+		"study.db":           path,
+		"individuals.txt":    writeTemp(t, "individuals.txt", oneAndTwo),
+		"somalier.pairs.tsv": somalierPairs(t, "1 2 0.01 9000"),
+		"output_all.txt":     writeTemp(t, "output_all.txt", "SRR0000001.vcf\tunmatched\tSRR0000002.vcf\t0.2\t20\n"),
+	}
+	var got result
+	for i, line := range lines {
+		args := strings.Fields(line)[1:]
+		for i := range args {
+			if file, given := files[args[i]]; given {
+				args[i] = file
+			}
+		}
+		if got = runScribo(t, args...); i < 2 {
+			requireWarnings(t, got, "identity_mismatch")
+		}
+	}
+	requireStale(t, got, 2,
+		`rnaseq_qc	[["sample","SRR0000001"]]	Mapped_Reads,note	identity_mismatch	ena/PRJEB0001/SRR0000001_1.fastq.gz`,
+		`rnaseq_qc	[["sample","SRR0000002"]]	Mapped_Reads,note	identity_mismatch	`+oldFastq)
+}

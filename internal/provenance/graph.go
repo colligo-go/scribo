@@ -188,6 +188,24 @@ func (g *Graph) trace(e edge) Finding {
 	return finding
 }
 
+func (g *Graph) FilesOf(record Record, field string) []string {
+	var roots []string
+	seen := map[Record]bool{}
+	pending := slices.DeleteFunc(slices.Clone(g.edges[record]), func(e edge) bool { return e.field != field && e.field != "" })
+	for ; len(pending) > 0; pending = pending[1:] {
+		next := pending[0]
+		switch {
+		case next.changed || seen[next.used]:
+		case next.isResult():
+			seen[next.used] = true
+			pending = append(pending, g.edges[next.used]...)
+		case !slices.Contains(roots, next.root):
+			roots = append(roots, next.root)
+		}
+	}
+	return roots
+}
+
 func (g *Graph) InvalidatedFile(root string) (db.InvalidFile, bool) {
 	files := g.invalidated[root]
 	if len(files) == 0 {

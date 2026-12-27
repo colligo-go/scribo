@@ -37,16 +37,18 @@ func newIngestCommand(options *globalOptions) *cobra.Command {
 		},
 	}
 	command.AddCommand(newIngestMultiQCCommand(options))
+	command.AddCommand(newIngestSomalierCommand(options))
+	command.AddCommand(newIngestNGSCheckMateCommand(options))
 	return command
 }
 
 func newIngestMultiQCCommand(options *globalOptions) *cobra.Command {
-	var module string
+	var module, toolVersion string
 	var chosenRules writer.Rules
 	mapSample := "as-is"
 
 	command := &cobra.Command{
-		Use:   "multiqc --db DB --table T FILE [--module NAME] [--map-sample colligo|as-is]",
+		Use:   "multiqc --db DB --table T FILE [--module NAME [--tool-version V]] [--map-sample colligo|as-is]",
 		Short: "Write the per-sample metrics of a MultiQC report, in one transaction",
 		Long: `Write the per-sample metrics of multiqc_data.json to an existing table, one
 record per sample keyed by the MultiQC sample name, verbatim. Every sample is
@@ -56,11 +58,18 @@ record of the table are an error too.
 
 Without --module it writes the General Statistics, as columns named
 <module>.<metric>; with --module NAME, every per-sample field of that module,
-plus tool_version when the report records it. Read the table from
-scribo schema: every metric of the report must be a column of the table,
-and the table must have UNIQUE ("sample"). Columns of the table that the
-report does not have, and samples of the table that it does not list, are
-left as they are. Nothing is printed on success; warnings go to stderr.
+plus tool_version. Read the table from scribo schema: every metric of the
+report must be a column of the table, and the table must have
+UNIQUE ("sample"). Columns of the table that the report does not have, and
+samples of the table that it does not list, are left as they are. Nothing is
+printed on success; warnings go to stderr.
+
+The tool_version of a sample is the one its data records; without one, the
+one in multiqc_software_versions.txt, which MultiQC writes beside
+multiqc_data.json, when it has a single version of the tool; without that,
+--tool-version. A version given that the report contradicts is an error. When
+none of them has it, tool_version is NULL, with a warning, so that a new
+value never stands beside the version that made the one before.
 
 With --map-sample colligo each sample name must be the accession or the id of
 a sample of the Colligo study in the same database, and the FASTQs Colligo
@@ -79,6 +88,14 @@ breaks a rule refuses the whole report, and every such value is named.`,
 			if command.Flags().Changed("module") && module == "" {
 				return usageFor("ingest multiqc", "--module needs a module name")
 			}
+			if command.Flags().Changed("tool-version") {
+				if module == "" {
+					return usageFor("ingest multiqc", "--tool-version is for --module, which is missing")
+				}
+				if toolVersion == "" {
+					return usageFor("ingest multiqc", "--tool-version needs a version")
+				}
+			}
 			if err := requireRulesPath(command, "ingest multiqc", chosenRules); err != nil {
 				return err
 			}
@@ -92,6 +109,12 @@ breaks a rule refuses the whole report, and every such value is named.`,
 			table, err := multiqcTable(report, module)
 			if err != nil {
 				return err
+			}
+			var unversioned *exitcode.Warning
+			if module != "" {
+				if unversioned, err = completeVersions(table, args[0], module, toolVersion); err != nil {
+					return err
+				}
 			}
 
 			stderr := command.ErrOrStderr()
@@ -123,17 +146,14 @@ breaks a rule refuses the whole report, and every such value is named.`,
 					Context: "their values are objects or lists, which have no column",
 				})
 			}
-			if module != "" && !table.HasVersion {
-				warn(exitcode.Warning{
-					Code:    exitcode.CodeToolVersionUnknown,
-					Message: fmt.Sprintf("the report records no version of %s; tool_version is left as it is", module),
-					Context: "MultiQC keeps no version of this tool in multiqc_data.json",
-				})
+			if unversioned != nil {
+				warn(*unversioned)
 			}
 			return nil
 		},
 	}
 	command.Flags().StringVar(&module, "module", "", "MultiQC module whose per-sample data is written, such as fastp")
+	command.Flags().StringVar(&toolVersion, "tool-version", "", "version of the tool of --module, when the report does not record it")
 	command.Flags().StringVar(&mapSample, "map-sample", mapSample, "colligo: every sample is one of the Colligo study, and its FASTQs are the inputs; as-is: the names of the report")
 	addRulesFlags(command, &chosenRules)
 	return command
@@ -147,8 +167,9 @@ func ingestRecords(table multiqc.Table, withVersion bool) []writer.Record {
 		for column, text := range table.Rows[sample] {
 			values[column] = db.Value{Raw: text}
 		}
-		if version, ok := table.Versions[sample]; ok && withVersion {
-			values[schema.VersionColumn] = db.Value{Raw: version}
+		if withVersion {
+			version := table.Versions[sample]
+			values[db.VersionColumn] = db.Value{Raw: version, IsNull: version == ""}
 		}
 		records[i] = writer.Record{
 			Key:    db.Key{schema.SampleColumn: db.Value{Raw: sample}},

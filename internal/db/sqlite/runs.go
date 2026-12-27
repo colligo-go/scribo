@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -26,15 +27,19 @@ func (b *Backend) BeginRun(ctx context.Context, meta db.RunMeta) (int64, error) 
 	if err := b.guard(); err != nil {
 		return 0, err
 	}
+	shape, err := db.CanonicalJSON(meta.ArgvShape)
+	if err != nil {
+		return 0, translate(err)
+	}
 	var runID int64
-	err := b.inTx(ctx, func(tx *sql.Tx) error {
+	err = b.inTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx,
 			`INSERT INTO tool_runs
 				(contract_version, tool, tool_version, git_sha, go_version, host, step, config_hash, argv_shape, started_at)
 			VALUES (?, 'scribo', ?, ?, ?, ?, ?, ?, ?, ?)`,
 			db.ContractVersion, meta.ToolVersion, meta.GitSHA, meta.GoVersion,
 			nullable(meta.Host), nullable(meta.Step), nullable(meta.ConfigHash),
-			meta.ArgvShape, now())
+			shape, now())
 		if err != nil {
 			return err
 		}
@@ -42,6 +47,14 @@ func (b *Backend) BeginRun(ctx context.Context, meta db.RunMeta) (int64, error) 
 		return err
 	})
 	return runID, translate(err)
+}
+
+func declaredIn(argvShape string) []string {
+	var shape db.CommandShape
+	if json.Unmarshal([]byte(argvShape), &shape) != nil {
+		return nil
+	}
+	return shape.Declares
 }
 
 func (b *Backend) EndRun(ctx context.Context, runID int64, exitCode int) error {

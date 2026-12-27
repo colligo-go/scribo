@@ -79,6 +79,23 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 	return accession, translate(err)
 }
 
+func (b *Backend) IsPublic(ctx context.Context) (bool, error) {
+	if err := b.guard(); err != nil {
+		return false, err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil {
+		return false, translate(err)
+	}
+	if !present {
+		return false, colligoRequired("there is no input to mark", "")
+	}
+	var public bool
+	err = b.read.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM study_meta WHERE key = 'classification' AND CAST(value AS TEXT) = 'public')").Scan(&public)
+	return public, translate(err)
+}
+
 func colligoRequired(what, context string) error {
 	return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
 		what+": the database has no Colligo study (tables samples, files and facts)", context)
@@ -161,7 +178,8 @@ const invalidatedBySignal = `
 UNION
 SELECT 2, input_root, 'identity_mismatch', ifnull(path, ''), ifnull(samples.accession, '')
 	FROM input_signals LEFT JOIN files ON files.blake3_root = input_root LEFT JOIN samples ON samples.id = files.sample_id
-	WHERE signal = 'identity_mismatch'`
+	WHERE signal = 'identity_mismatch' AND input_signals.id IN (
+		SELECT max(id) FROM input_signals WHERE signal <> 'suspect' GROUP BY input_root, source)`
 
 func (b *Backend) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error) {
 	if err := b.guard(); err != nil {

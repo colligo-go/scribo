@@ -10,10 +10,15 @@ targets=(
   FuzzParseAt:./internal/cli
   FuzzParseResult:./internal/cli
   FuzzParseWhere:./internal/validate
+  FuzzParseTolerance:./internal/validate
   FuzzEscape:./internal/cli
   FuzzParseRules:./internal/rules
   FuzzMultiQCRead:./internal/multiqc
+  FuzzSoftwareVersions:./internal/multiqc
   FuzzSchemaTSV:./internal/schema
+  FuzzReadSomalier:./internal/identity
+  FuzzReadNGSCheckMate:./internal/identity
+  FuzzReadGroups:./internal/identity
 )
 declared=$(grep -rhoE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' . | sed 's/^func //' | sort)
 listed=$(printf '%s\n' "${targets[@]}" | cut -d: -f1 | sort)

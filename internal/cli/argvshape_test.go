@@ -1,15 +1,17 @@
 package cli
 
 import (
-	"strings"
+	"reflect"
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/colligo-go/scribo/internal/db"
 )
 
 func TestArgvShapeNeverContainsValues(t *testing.T) {
 	const sentinel = "LEAK-7f3a9c"
-	var got string
+	var got db.CommandShape
 
 	root := &cobra.Command{Use: "scribo"}
 	child := &cobra.Command{
@@ -30,11 +32,8 @@ func TestArgvShapeNeverContainsValues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := `{"command":"scribo test","flags":["db","table"],"args":1}`
-	if got != want {
-		t.Errorf("argvShape = %s, want %s", got, want)
-	}
-	if strings.Contains(got, sentinel) {
-		t.Errorf("argvShape leaks the sentinel: %s", got)
+	want := db.CommandShape{Command: "scribo test", Flags: []string{"db", "table"}, Args: 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("argvShape = %+v, want %+v", got, want)
 	}
 }

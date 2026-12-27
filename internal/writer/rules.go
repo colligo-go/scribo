@@ -1,7 +1,6 @@
 package writer
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,7 +46,7 @@ func planRules(ctx context.Context, backend db.Backend, batch Batch, columns map
 	}
 	all, err := rules.Parse(content)
 	if err != nil {
-		return rulesPlan{}, inRulesFile(path, err)
+		return rulesPlan{}, exitcode.In(path, err)
 	}
 	if planned.hash, err = rules.Hash(all); err != nil {
 		return rulesPlan{}, err
@@ -57,7 +56,7 @@ func planRules(ctx context.Context, backend db.Backend, batch Batch, columns map
 			continue
 		}
 		if err := checkColumns(rule, columns); err != nil {
-			return rulesPlan{}, inRulesFile(path, err)
+			return rulesPlan{}, exitcode.In(path, err)
 		}
 		if !slices.ContainsFunc(planned.table, func(known rules.Rule) bool { return known.Check == rule.Check }) {
 			planned.table = append(planned.table, rule)
@@ -81,14 +80,6 @@ func rulesFileError(path string, err error) error {
 		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, fmt.Sprintf("rules file %s cannot be read", path), "")
 	}
 	return exitcode.New(exitcode.File, exitcode.CodeInvalidRules, fmt.Sprintf("cannot read rules file: %v", err), "")
-}
-
-func inRulesFile(path string, err error) error {
-	var domain *exitcode.Error
-	if !errors.As(err, &domain) {
-		return err
-	}
-	return exitcode.New(domain.Status, domain.Code, path+": "+domain.Message, domain.Context)
 }
 
 func checkColumns(rule rules.Rule, columns map[string]db.Column) error {
@@ -341,10 +332,7 @@ type signalDetail struct {
 func (v *verdict) signals(table string) ([]db.Signal, error) {
 	var signals []db.Signal
 	for _, found := range v.violations {
-		var detail bytes.Buffer
-		encoder := json.NewEncoder(&detail)
-		encoder.SetEscapeHTML(false)
-		err := encoder.Encode(signalDetail{
+		detail, err := db.CanonicalJSON(signalDetail{
 			Field: found.rule.Field, Limit: json.Number(found.outcome.Limit), RecordKey: json.RawMessage(found.record.recordKey),
 			Table: table, Value: json.Number(found.outcome.Value),
 		})
@@ -354,7 +342,7 @@ func (v *verdict) signals(table string) ([]db.Signal, error) {
 		for _, input := range found.suspects() {
 			signals = append(signals, db.Signal{
 				Root: input.root, Signal: db.SignalSuspect, Source: "invariant:" + found.rule.Check,
-				Detail: strings.TrimSuffix(detail.String(), "\n"),
+				Detail: detail,
 			})
 		}
 	}

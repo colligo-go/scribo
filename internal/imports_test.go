@@ -24,6 +24,7 @@ var onlyFrom = map[string][]string{
 	module + "writer":    {"cli"},
 	module + "reader":    {"cli"},
 	module + "multiqc":   {"cli", "schema"},
+	module + "identity":  {"cli", "writer"},
 }
 
 func TestImportsFollowTheArchitecture(t *testing.T) {

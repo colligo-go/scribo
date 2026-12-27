@@ -16,8 +16,8 @@ To regenerate it, from the root of this repository, with a Colligo checkout, `sq
 testdata/colligo/regenerate.sh ../Colligo
 ```
 
-The script copies the `HEAD` of that checkout to a temporary directory, adds `generate_test.go` to its `fetch` package and runs it, so the checkout is left as it was. It runs in a user and UTS namespace whose hostname is `contract-fixture`, so the `host` column holds no real machine name.
+The script copies the `HEAD` of that checkout to a temporary directory, adds `generate_test.go` to its `internal/fetch` package and runs it, so the checkout is left as it was. It runs with the Go of `go.mod`: the gzip of another version has other bytes, and so the files would have other roots. It runs in a user and UTS namespace whose hostname is `contract-fixture`, so the `host` column holds no real machine name.
 
 Regenerate it when Colligo changes how it writes one of the columns Scribo reads, and whenever `CONTRACT.md` changes version.
 
-Last regenerated on 2026-12-23 from Colligo commit `0b322c1`.
+Last regenerated on 2026-12-27 from Colligo commit `5bcdb1e`.

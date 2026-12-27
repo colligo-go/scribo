@@ -53,6 +53,7 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"FileAt":               func() error { _, _, err := backend.FileAt(gone, "a.bam"); return err },
 		"FastqsOf":             func() error { _, err := backend.FastqsOf(gone, "SRR0000001"); return err },
 		"FastqReads":           func() error { _, err := backend.FastqReads(gone, []string{"a"}); return err },
+		"IsPublic":             func() error { _, err := backend.IsPublic(gone); return err },
 		"InvalidatedFiles":     func() error { _, err := backend.InvalidatedFiles(gone); return err },
 		"Edges":                func() error { _, err := backend.Edges(gone); return err },
 		"ChangedSince":         func() error { _, err := backend.ChangedSince(gone, nil, "rnaseq_qc", "[]", 0); return err },
@@ -62,6 +63,8 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 			_, err := backend.HistoryOf(gone, "rnaseq_qc", `[["replicate","1"],["sample","S1"]]`, "")
 			return err
 		},
+		"HistoryAt":    func() error { _, err := backend.HistoryAt(gone, "rnaseq_qc", 1); return err },
+		"EdgeHistory":  func() error { _, err := backend.EdgeHistory(gone, "rnaseq_qc", []string{"[]"}); return err },
 		"RecordExists": func() error { _, err := backend.RecordExists(gone, "rnaseq_qc", s1()); return err },
 		"Runs":         func() error { _, err := backend.Runs(gone, []int64{runID}); return err },
 		"LastRowOfRun": func() error { _, _, err := backend.LastRowOfRun(gone, "rnaseq_qc", runID); return err },
@@ -116,6 +119,10 @@ func TestEveryTxMethodReturnsTheCancellation(t *testing.T) {
 		},
 		"LastHistoryID": func() error { _, err := tx.LastHistoryID(gone, "rnaseq_qc", recordKey); return err },
 		"KeyInUse":      func() error { _, err := tx.KeyInUse(gone, "rnaseq_qc"); return err },
+		"LastIdentity":  func() error { _, _, err := tx.LastIdentity(gone, "a", "somalier"); return err },
+		"AppendSignals": func() error {
+			return tx.AppendSignals(gone, []db.Signal{{Root: "a", Signal: db.SignalIdentityMismatch}}, 1, time.Now())
+		},
 	}
 	methods := reflect.TypeFor[db.Tx]()
 	for i := range methods.NumMethod() {

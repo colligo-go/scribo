@@ -134,7 +134,7 @@ func TestColligoToolRunsIsAcceptedAndUntouched(t *testing.T) {
 	if err := backend.EnsureContractTables(ctx); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}

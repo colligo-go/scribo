@@ -81,7 +81,7 @@ func TestTableNameWithQuoteCharacter(t *testing.T) {
 	if err := backend.EnsureHistoryTable(ctx, table); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +168,7 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"FileAt":           func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
 		"FastqsOf":         func(ctx context.Context) error { _, err := backend.FastqsOf(ctx, "SRR0000001"); return err },
 		"FastqReads":       func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
+		"IsPublic":         func(ctx context.Context) error { _, err := backend.IsPublic(ctx); return err },
 		"InvalidatedFiles": func(ctx context.Context) error { _, err := backend.InvalidatedFiles(ctx); return err },
 		"Edges":            func(ctx context.Context) error { _, err := backend.Edges(ctx); return err },
 		"ChangedSince": func(ctx context.Context) error {
@@ -178,6 +179,8 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
 		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
 		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"HistoryAt":     func(ctx context.Context) error { _, err := backend.HistoryAt(ctx, "rnaseq_qc", 1); return err },
+		"EdgeHistory":   func(ctx context.Context) error { _, err := backend.EdgeHistory(ctx, "rnaseq_qc", nil); return err },
 		"Runs":          func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
 		"LastRowOfRun":  func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
 		"BeginRun":      func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },
@@ -396,7 +399,7 @@ func TestAppendHistoryRows(t *testing.T) {
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +459,7 @@ func historyFixture(t *testing.T) (*Backend, int64) {
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,8 @@
 package db
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -38,6 +40,18 @@ func formatFloat(v float64) string {
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	}
 	return strconv.FormatFloat(v, 'g', -1, 64)
+}
+
+// CanonicalJSON gives the text that the contract tables and the record keys
+// keep for good: one line, the keys of a map in order, and no HTML escapes.
+func CanonicalJSON(value any) (string, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return "", exitcode.New(exitcode.System, exitcode.CodeInternal, "cannot encode a record: "+err.Error(), "")
+	}
+	return strings.TrimSuffix(buffer.String(), "\n"), nil
 }
 
 func Canonical(column Column, v Value) (Value, error) {

@@ -24,7 +24,7 @@ The first `upsert` creates the record, the second changes one value, and `log` l
 
 ## From a MultiQC report
 
-Everyone who runs nf-core already has a `multiqc_data.json`. `schema` prints a table for it, which you review and create, and `ingest multiqc` writes every sample in one transaction. `--module fastp` takes every per-sample field of fastp, reads before and after filtering included, with the fastp version; without `--module` you get the General Statistics. `testdata/multiqc/multiqc_data.json` in this repository is a real report to try it on.
+Everyone who runs nf-core already has a `multiqc_data.json`. `schema` prints a table for it, which you review and create, and `ingest multiqc` writes every sample in one transaction. `--module fastp` takes every per-sample field of fastp, reads before and after filtering included, with the fastp version; without `--module` you get the General Statistics. For a tool that leaves no version in the report, such as STAR, it is read from `multiqc_software_versions.txt`, which MultiQC writes beside it for a pipeline such as nf-core/rnaseq, or given with `--tool-version`. `testdata/multiqc/multiqc_data.json` in this repository is a real report to try it on.
 
 ```sh
 scribo schema --from-multiqc multiqc_data.json --table fastp_qc --module fastp > fastp_qc.sql
@@ -49,6 +49,35 @@ When Colligo finds that a file was replaced, damaged or withdrawn, `stale` lists
 scribo stale --db study.db
 scribo stale --db study.db --samplesheet again.csv --template nfcore-rnaseq
 ```
+
+## What changed between two runs, and why
+
+`diff` compares a table as two runs left it. For each value that changed it says why: another input, another version of the tool, a change made outside Scribo, or none of these, which ends with exit 3, since the same input and the same tool gave another number. When what was declared is not enough to tell, it says `unknown` and what is missing. The number of a run is the `run_id` of `scribo log`.
+
+```sh
+scribo diff --db study.db --table fastp_qc --run 1 --run 2 --tolerance after_filtering_q30_rate=0.1%
+```
+
+## The sample that does not look like the others
+
+`outliers` lists the records whose value is far from the rest of the table, or of their group with `--group-by`. It uses the median, which one bad sample does not move. With `--signal`, the FASTQs behind each one are marked as suspect, and `colligo status` shows it. A mark cannot be taken back, and a good sample can be on the list, so look at the list first.
+
+```sh
+scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate
+scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate --z 7 --signal
+```
+
+## Samples that were swapped
+
+[somalier](https://github.com/brentp/somalier) and [NGSCheckMate](https://github.com/parklab/NGSCheckMate) compare the genotypes of the samples, two by two. Say in a file which samples are of one individual, a line for each, as in `somalier relate --groups`, and Scribo tells which pairs contradict it. The FASTQs of both samples are marked: `colligo status` shows them as invalid, and `stale` lists the results made from them. Correct what was wrong, run the tool again and import its new file, and the marks are taken back. If it was your file of individuals that was wrong, correct it and import the same result again.
+
+```sh
+scribo ingest somalier --db study.db --groups individuals.txt somalier.pairs.tsv
+scribo ingest ngscheckmate --db study.db --groups individuals.txt output_all.txt
+scribo stale --db study.db
+```
+
+Two individuals swapped with all of their samples, as when each has only one, look right to any tool that compares samples.
 
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 

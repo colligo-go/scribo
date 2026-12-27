@@ -1,6 +1,6 @@
 # Scribo — Roadmap
 
-> **Current slice: 4 — Looking at the results.** Slices 0 to 3 are closed: Scribo writes values with a per-field history in one transaction, reconciles changes made outside it, reads the data and the history back, imports a MultiQC report in one transaction, links each value to the files of a Colligo study, refuses a value that breaks a rule and lists the results that no longer hold. Nothing outside Slice 4 should be built yet.
+> **Current slice: 5 — Batch, restricted and polish.** Slices 0 to 4 are closed: Scribo writes values with a per-field history in one transaction, reconciles changes made outside it, reads the data and the history back, imports a MultiQC report in one transaction, links each value to the files of a Colligo study, refuses a value that breaks a rule, lists the results that no longer hold, says what changed between two runs and why, and marks the inputs of a sample that stands out or was swapped. Nothing outside Slice 5 should be built yet.
 
 The rule of this document: a thin slice end to end before breadth.
 
@@ -95,19 +95,23 @@ One real run closed the slice. In a study of three samples, made as `testdata/co
 
 ---
 
-## Slice 4 — Looking at the results (current)
+## Slice 4 — Looking at the results (closed)
 
-Scope: `diff` with tolerance and cause; `outliers` with robust z-score and `--signal`; `ingest somalier` and `ingest ngscheckmate`; `export-signals`.
+Scope: `diff` with tolerance and cause; `outliers` with robust z-score and `--signal`; `ingest somalier` and `ingest ngscheckmate`.
 
 Criterion:
 
 - A fixture with three changes — by input, by version, with no cause — correctly attributed; the one with no cause exits with 3.
 - A planted sample with an alignment rate of 5% among samples at 90% becomes a `suspect` signal, and the `colligo status` of the same database shows it as suspect.
-- A pair of samples swapped in a `somalier.pairs.tsv` generates `identity_mismatch` in both.
+- A pair of samples swapped in a `somalier.pairs.tsv` generates `identity_mismatch` in both, which the two programs show, and importing the corrected file takes it back in both.
+
+Outcome (2026-12-27): each criterion is covered by a test. The two that reach Colligo were also run with its own program, over studies taken in with `colligo adopt`: one sample at 5% among nine near 90%, and two individuals with two samples each, one sample of each swapped. `colligo status` showed the first as suspect and the four FASTQs of the second as invalid, and the corrected `somalier.pairs.tsv` cleared them in the two programs. `CONTRACT.md` went to version 4 for that: until then nothing could take back an `identity_mismatch`.
+
+What the tests read is real where there was something real to read: the report of a run of nf-core/rnaseq (`testdata/multiqc/nf-core-rnaseq/`) and three files of somalier (`testdata/somalier/`). The files of NGSCheckMate are written by the tests, in the format of its source. `export-signals`, `--step` and `--fail-on` left the slice for `BACKLOG.md`.
 
 ---
 
-## Slice 5 — Batch, restricted and polish
+## Slice 5 — Batch, restricted and polish (current)
 
 Scope: `--batch` with total atomicity, stdin, `_sample` and `_input` columns, `--empty-as-null`, `--progress`; restricted-database regime; exhaustive `--help` with examples; shell completion of table and column names read from `--db`; README with a real Colligo → nf-core → Scribo pipeline; GoReleaser Linux and macOS on amd64 and arm64; CI with `-race`, `vet`, lint and comparison of `CONTRACT.md` with Colligo's copy.
 

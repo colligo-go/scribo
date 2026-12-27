@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -77,6 +78,41 @@ func (b *Backend) Edges(ctx context.Context) ([]db.InputEdge, error) {
 	return edges, translate(rows.Err())
 }
 
+func (b *Backend) EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]db.RecordedEdge, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"result_inputs", historyTableName(table)} {
+		exists, err := tableExistsInAnyCase(ctx, b.read, name)
+		if err != nil || !exists {
+			return nil, err
+		}
+	}
+	wanted, err := json.Marshal(recordKeys)
+	if err != nil {
+		return nil, translate(err)
+	}
+	rows, err := b.read.QueryContext(ctx, fmt.Sprintf(`SELECT result_table, record_key, field, input_kind, input_root, run_id, recorded_at, ifnull(last_row, 0)
+		FROM result_inputs LEFT JOIN (SELECT run_id, max(id) AS last_row FROM %s GROUP BY run_id) USING (run_id)
+		WHERE result_table = ? AND field IS NOT NULL AND record_key IN (SELECT value FROM json_each(?))
+		ORDER BY id`, quoteIdent(historyTableName(table))), table, string(wanted))
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+
+	var edges []db.RecordedEdge
+	for rows.Next() {
+		var edge db.RecordedEdge
+		if err := rows.Scan(&edge.Table, &edge.RecordKey, &edge.Field, &edge.Input.Kind, &edge.Input.Root,
+			&edge.RunID, &edge.RecordedAt, &edge.LastRow); err != nil {
+			return nil, translate(err)
+		}
+		edges = append(edges, edge)
+	}
+	return edges, translate(rows.Err())
+}
+
 func (t *Tx) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
 	exists, err := tableExistsInAnyCase(ctx, t.tx, historyTableName(table))
 	if err != nil || !exists {
@@ -122,14 +158,32 @@ func (b *Backend) RecordSignals(ctx context.Context, runID int64, signals []db.S
 		return err
 	}
 	return translate(b.inTx(ctx, func(tx *sql.Tx) error {
-		for _, signal := range signals {
-			_, err := tx.ExecContext(ctx,
-				"INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-				runID, signal.Root, signal.Signal, signal.Source, signal.Detail, now())
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertSignals(ctx, tx, signals, runID, now())
 	}))
+}
+
+func (t *Tx) AppendSignals(ctx context.Context, signals []db.Signal, runID int64, at time.Time) error {
+	return translate(insertSignals(ctx, t.tx, signals, runID, timestamp(at)))
+}
+
+func insertSignals(ctx context.Context, tx *sql.Tx, signals []db.Signal, runID int64, at string) error {
+	for _, signal := range signals {
+		_, err := tx.ExecContext(ctx,
+			"INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			runID, signal.Root, signal.Signal, signal.Source, signal.Detail, at)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *Tx) LastIdentity(ctx context.Context, root, source string) (db.Signal, bool, error) {
+	last := db.Signal{Root: root, Source: source}
+	err := t.tx.QueryRowContext(ctx, `SELECT signal, detail FROM input_signals
+		WHERE input_root = ? AND source = ? AND signal <> 'suspect' ORDER BY id DESC LIMIT 1`, root, source).Scan(&last.Signal, &last.Detail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Signal{}, false, nil
+	}
+	return last, err == nil, translate(err)
 }

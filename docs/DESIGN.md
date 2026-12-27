@@ -112,9 +112,13 @@ A result cannot contradict the input: mapped reads ≤ reads of the FASTQ; reads
 
 `scribo diff --run A --run B` compares field by field, with a per-field tolerance, and attributes the cause of each change:
 
-- **input:** some input root of the record differs between the runs;
-- **tool:** `tool_version` or `step` differs in `tool_runs`;
-- **no apparent cause:** identical inputs and versions, different result — non-determinism, the alert that almost nobody gives.
+- **input:** the inputs declared for the value differ;
+- **tool:** its `tool_version` differs. The first design compared the `tool_version` of `tool_runs`, which is the version of Scribo: an upgrade of Scribo would have explained every change, and one of STAR none;
+- **outside:** somebody changed it with another program;
+- **none:** identical inputs and versions, different result — non-determinism, the alert that almost nobody gives;
+- **unknown:** what was declared is not enough to tell.
+
+`none` accuses a tool, so it needs proof. An input or a version that is the same as before is not stored twice, and a run that declares both again left the same trace as one that declares nothing: the shape of the command (`tool_runs.argv_shape`) now says which of the two it was. What nobody declared is `unknown`, never `none`.
 
 It is the "semantic diff" that Colligo recorded as the idea of highest scientific value, with Scribo as the natural substrate.
 
@@ -122,11 +126,17 @@ It is the "semantic diff" that Colligo recorded as the idea of highest scientifi
 
 Colligo does not align reads, by decision. But the pipeline does, and Scribo stores the result. A sample with an alignment rate of 5% among samples with 90% suggests a swapped organism or a wrong file.
 
-`scribo outliers --field F --step S` uses a robust z-score — median and MAD per field and step, because mean and standard deviation are dragged by the outlier itself — and records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
+`scribo outliers --field F` uses a robust z-score — median and MAD per field, because mean and standard deviation are dragged by the outlier itself — and with `--signal` records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
+
+The mark is asked for and never automatic, since it cannot be taken back and about one group of good samples in ten has a value beyond the usual limit of 3.5. The value decides nothing alone: whoever runs the command looks at the list first, or gives a limit far beyond doubt.
 
 ### Identity confirmed by genotype
 
 `scribo ingest somalier` (and `ngscheckmate`) reads the output of those tools and records, per pair of samples, whether they match genetically. Samples declared as the same person that do not match, or declared different that match, become `identity_mismatch`; those that match as declared, `identity_confirmed`. It is the "propagated sample identity" of Colligo's backlog, closed with tools that already exist.
+
+Who is whom is given by the user, in the file `somalier relate --groups` takes. Colligo knows the runs of a study and not its people, and to guess them from what somalier saw would confirm whatever was swapped. A pair without enough data is not judged either: with none, the tools give 0, which looks like two people.
+
+Two things in the first design would have cried wolf. It took a relatedness above 0.1 for one person, so every family was a swap; now it is one limit, 0.8, between siblings and one person. And a mismatch stayed for ever, since the contract had no way to take one back, so one false alarm left a study incomplete in the two programs. Now the last word of each tool counts, and Scribo gives it with care: a mismatch goes away only when the pairs that led to it were compared again. Otherwise an import of three good samples would have cleared the swap that an import of all of them had found.
 
 ### MultiQC is the entry door
 
@@ -134,7 +144,7 @@ Colligo does not align reads, by decision. But the pipeline does, and Scribo sto
 
 ### Results of trimming and QC come in through MultiQC modules
 
-The General Statistics table of MultiQC is a summary: a few columns per tool. What a trimming step did — reads before and after, reads cut by adapter, by quality, by length — lives in each module's own data in the same JSON. `--module NAME` imports it, one table per tool, with the tool's version in a `tool_version` column, so `diff` can tell a change of fastp from a change of input. Metric keys become column names verbatim: any renaming rule is a mapping that can collide or change between versions.
+The General Statistics table of MultiQC is a summary: a few columns per tool. What a trimming step did — reads before and after, reads cut by adapter, by quality, by length — lives in each module's own data in the same JSON. `--module NAME` imports it, one table per tool, with the tool's version in a `tool_version` column, so `diff` can tell a change of fastp from a change of input. Many tools leave no version in that JSON; it then comes from the file of versions MultiQC writes beside the report, or from the user, and stays NULL when nobody says it, since a version left over from the import before would be a false one. Metric keys become column names verbatim: any renaming rule is a mapping that can collide or change between versions.
 
 The per-sample fields come from `report_general_stats_data`, where MultiQC 1.30 keeps every raw field of each module already flat (fastp: 20 fields, reads before and after filtering included), not from flattening the full per-module data under `report_saved_raw_data`. That data was the first plan, and the real file refused it: fastp gives 4158 keys there, 4096 of them k-mer counts, past SQLite's limit of 2000 columns, and its adapter counts are keyed by adapter sequences that differ between samples, so a table made from one run would not take the next. The full data is still read for one thing, the tool version when the general fields lack it (fastp's `summary.fastp_version`). The General Statistics columns carry a `<module>.` prefix because two tools may name a metric alike and a module added later must not rename a column; a `--module` table needs no prefix, being one tool's. Sample names are taken verbatim too: stripping `_R1` or `_trimmed` by guessing merges two samples when the guess is wrong.
 
@@ -232,7 +242,7 @@ Decision: **option 3**. One module would tie the two versions to the same tags, 
 | End-to-end completeness            | expected results in `[results]`     | `status` with the complete funnel        |
 | Scrub priority                     | count in `result_inputs`            | scrub of what matters most first         |
 | Garbage collection with provenance | `result_inputs` as usage history    | `gc` that knows what is regenerable      |
-| Corpus of real failures            | `export-signals`                    | `FAILURES.md` and benchmark              |
+| Corpus of real failures            | `export-signals` (`BACKLOG.md`)     | `FAILURES.md` and benchmark              |
 
 ### What Colligo gives Scribo
 

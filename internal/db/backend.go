@@ -17,20 +17,39 @@ type OpenOptions struct {
 	ReadOnly bool
 }
 
-// RunMeta holds the shape of the command, never the value of an argument.
 type RunMeta struct {
 	ToolVersion string
 	GitSHA      string
 	GoVersion   string
-	ArgvShape   string
+	ArgvShape   CommandShape
 	Step        string
 	Host        string
 	ConfigHash  string
 }
 
+// CommandShape never holds the value of an argument. Declares has the words
+// below, each for what the run said of every value it wrote: one that repeats
+// the inputs or the version that were there leaves no other trace of it.
+type CommandShape struct {
+	Command  string   `json:"command"`
+	Flags    []string `json:"flags"`
+	Args     int      `json:"args"`
+	Declares []string `json:"declares,omitempty"`
+}
+
+const (
+	DeclaresInputs  = "inputs"
+	DeclaresVersion = VersionColumn
+)
+
+// VersionColumn is the column of a data table with the version of the tool
+// that made the values of the record, all of them.
+const VersionColumn = "tool_version"
+
 type HistoryRow struct {
 	ID        int64
 	RunID     int64
+	RecordKey string
 	Field     string
 	Source    string
 	ChangedAt string
@@ -42,6 +61,7 @@ type RunInfo struct {
 	ToolVersion string
 	Step        string
 	ExitCode    sql.NullInt64
+	Declares    []string
 }
 
 type WriteMode int
@@ -85,6 +105,16 @@ type InputEdge struct {
 	RecordKey string
 	Field     string
 	Input     Input
+}
+
+// RecordedEdge has in LastRow the id of the last row that its run wrote in
+// the history of the table, and 0 when it wrote none, because the values were
+// already there. The ids of the two tables cannot be compared.
+type RecordedEdge struct {
+	InputEdge
+	RunID      int64
+	RecordedAt string
+	LastRow    int64
 }
 
 // File has an empty Root until Colligo reads the file, and a nil Verified
@@ -149,7 +179,11 @@ type Signal struct {
 	Detail string
 }
 
-const SignalSuspect = "suspect"
+const (
+	SignalSuspect           = "suspect"
+	SignalIdentityConfirmed = "identity_confirmed"
+	SignalIdentityMismatch  = "identity_mismatch"
+)
 
 // Tx does not embed Backend, because SQLite has no nested transactions. The
 // current state is read only here: a write that starts from a state read
@@ -174,6 +208,12 @@ type Tx interface {
 	CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
 
 	AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+
+	// LastIdentity is the last word of the source on the identity of a content,
+	// the one that counts by CONTRACT.md §4, and false when it said none.
+	LastIdentity(ctx context.Context, root, source string) (Signal, bool, error)
+
+	AppendSignals(ctx context.Context, signals []Signal, runID int64, at time.Time) error
 
 	// LastHistoryID is 0 for a record with no history.
 	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
@@ -227,6 +267,9 @@ type Backend interface {
 	// sample by the accession.
 	ResolveSample(ctx context.Context, ref string) (string, error)
 
+	// IsPublic is false for a study that does not say that it is public.
+	IsPublic(ctx context.Context) (bool, error)
+
 	// FileAt takes a path relative to the directory of the database, with "/"
 	// as the separator.
 	FileAt(ctx context.Context, path string) (File, bool, error)
@@ -245,6 +288,10 @@ type Backend interface {
 	// Edges gives only the current edges, as Tx.CurrentInputs defines them.
 	Edges(ctx context.Context) ([]InputEdge, error)
 
+	// EdgeHistory gives every edge of the fields of the records, current or
+	// not, in the order of the commits.
+	EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]RecordedEdge, error)
+
 	// ChangedSince is true when a record has history after the given row, is
 	// gone, or is not what its history says, because it was changed outside
 	// Scribo. It gives no value: one read outside a Tx must never feed a write.
@@ -261,11 +308,18 @@ type Backend interface {
 	// HistoryOf gives the rows of every field when field is empty.
 	HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
 
+	// HistoryAt gives the last row of each field of each record among those
+	// whose id is not greater, in the order of the record and the field.
+	HistoryAt(ctx context.Context, table string, id int64) ([]HistoryRow, error)
+
 	// RecordExists must never feed a write: Tx.SelectRow does that.
 	RecordExists(ctx context.Context, table string, key Key) (bool, error)
 
+	// Runs has no entry for a run of another tool.
 	Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
 
+	// LastRowOfRun gives false for a run that wrote no row in the history of
+	// the table, with the last row of the runs before it.
 	LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
 
 	// BeginRun commits at once, so that the run survives a failed write.

@@ -26,6 +26,14 @@ Status: in a pipeline a sample is rarely deleted — it is invalidated with a st
 
 Unlocks when: a real case of removal appears that needs a correct history of the act of removing.
 
+### `export-signals`
+
+`scribo export-signals --db DB [--since TIMESTAMP] [--format json]`: signals, invariant violations and `reconciled` rows as cases for Colligo's corpus of failures (`CONTRACT.md` §8). In a restricted study it would refuse without `--allow-restricted-export`.
+
+Status: Colligo's `FAILURES.md` does not exist, so nobody would read what it writes. `input_signals` and the `_history` tables already hold everything it would export.
+
+Unlocks when: Colligo has the corpus, or someone asks for the signals outside the database.
+
 ### `--file` for a single record
 
 Read values from a metrics file into a single record.
@@ -41,6 +49,16 @@ Unlocks when: the conversion in bash becomes fragile enough to justify a parser 
 Clear fields not mentioned, the opposite of the default of preserving.
 
 Unlocks when: a real case of "I want to reset this record keeping only these fields" appears. The workaround is to mention all the fields.
+
+---
+
+## `--fail-on` on `diff`
+
+`--fail-on input,tool,none`: choose which causes end with exit 3.
+
+Status: only `none` does, the one a pipeline cannot explain. The other causes are in the output, so a script finds them with `--format json` and `jq`.
+
+Unlocks when: a real pipeline has to stop on another cause.
 
 ---
 
@@ -142,9 +160,19 @@ Unlocks when: the univariate one lets through a real case that the multivariate 
 
 ---
 
+## `--step` — a label for the pipeline step
+
+A name for the step of the pipeline that a run belongs to, kept in `tool_runs.step`, to filter `outliers` or to group runs.
+
+Status: the column exists, by `CONTRACT.md` §3, and `log --with-runs` shows it, but no command fills it. A table usually holds the results of one step already.
+
+Unlocks when: one table holds the results of several steps, and telling them apart by a column of the table is not enough.
+
+---
+
 ## Persistent configuration
 
-A config file for defaults of `--db`, `--busy-timeout`, `--step`.
+A config file for defaults of `--db` and `--busy-timeout`.
 
 Unlocks when: repeating the same flags becomes friction. Today shell variables solve it.
 
@@ -157,3 +185,36 @@ Unlocks when: repeating the same flags becomes friction. Today shell variables s
 Status: nf-core/rnaseq needs only the FASTQs of a sample. These two also need the replicate, and chipseq the antibody and the control of each sample, which `CONTRACT.md` §3 does not list yet, so it would have to grow in both repositories.
 
 Unlocks when: a study of one of these assays has stale results to run again.
+
+---
+
+## `serve` — a screen for whoever does not use the terminal
+
+A page in the browser, on the user's own machine, that answers for each number of a study: does it still hold, if not why, and where did it come from. For the biologist who reads the results and never opens a terminal.
+
+Status: an idea of 2026-12-24, still being shaped. Decided: it waits for the complete Scribo, so that the screen shows what `stale`, `diff`, `outliers`, the identity checks and the rules already know, and computes nothing of its own. The rest is a proposal:
+
+- **Three levels.** The study: how many samples are in order, have stale numbers, are out of the pattern or may be swapped. The sample: everything about it, from every table. The number: whether it holds, the path to the file it came from, and the values it had. The whole table stays one click away.
+- **The pipeline view is the path of a number**, FASTQ → result → result, with the broken point marked. Scribo does not know the steps of a pipeline, and Nextflow already draws them.
+- **Acting never changes a number.** A note on a sample; "do not use this sample" with a reason, which leaves it out of an export and deletes nothing; the samplesheet of `stale` to download. Each record has an author, a date and a reason, and a decision made on a number that is now stale says so. Correcting a value by hand, running a pipeline and deleting stay out.
+- **One HTML file to send**, which opens with nothing installed.
+- **A documented API** (OpenAPI, as in Swagger) comes last: it serves programs, not the reader of the screen.
+
+A screen alone is not what sets Scribo apart (`RELATED.md` §4); what it shows is. Before it is built:
+
+- Ask two or three people who analyse sequencing data what they did, without presenting the idea: where they keep the results of each sample, whether they ever used a number that was out of date, and where they write why a sample was left out.
+- Try LaminDB by hand, the closest tool found.
+- Decide where notes and decisions are stored, and what the screen shows of a restricted database.
+- `internal/imports_test.go` forbids `net/http` today, and a read-only `Backend` sees the database at one moment until `Close`, so each request opens its own.
+
+Unlocks when: Slices 4 and 5 are closed, and the answers show that the problem is real.
+
+---
+
+## `stale` without a Colligo study
+
+Today `stale` and `--with-staleness` refuse a database without Colligo, although a result that changed after another used it is something Scribo knows alone: the edges of `--input-result` and the history are its own.
+
+Status: a record that reaches a file must then be shown as not checked, never as holding, since nobody verified the file. Seeing that the file itself changed is a larger step: `result_inputs` keeps the root of an input and not its path, so it may need a change to `CONTRACT.md`.
+
+Unlocks when: `serve` is built, which would have nothing to mark in a study without Colligo, or someone uses Scribo alone with chains of results.

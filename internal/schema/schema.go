@@ -13,17 +13,14 @@ import (
 	"github.com/colligo-go/scribo/internal/validate"
 )
 
-const (
-	SampleColumn  = "sample"
-	VersionColumn = "tool_version"
-)
+const SampleColumn = "sample"
 
 var realColumn = db.Column{Name: "value", DeclaredType: "REAL", Affinity: "REAL", Declared: true}
 
 func FromMultiQC(name string, table multiqc.Table, withVersion bool) (db.TableDefinition, error) {
 	columns := []db.ColumnDefinition{{Name: SampleColumn, Type: multiqc.TypeText, NotNull: true}}
 	if withVersion {
-		columns = append(columns, db.ColumnDefinition{Name: VersionColumn, Type: multiqc.TypeText})
+		columns = append(columns, db.ColumnDefinition{Name: db.VersionColumn, Type: multiqc.TypeText})
 	}
 	for _, column := range table.Columns {
 		columns = append(columns, db.ColumnDefinition{Name: column.Name, Type: column.Type})

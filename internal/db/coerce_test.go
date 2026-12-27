@@ -169,3 +169,29 @@ func TestHintsNeverChangeWhatIsAccepted(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberIsExact(t *testing.T) {
+	for text, want := range map[string]string{
+		"94.3":                 "943/10",
+		"-0.1":                 "-1/10",
+		"9007199254740993":     "9007199254740993/1",
+		"1e+21":                "1000000000000000000000/1",
+		"0.0000001":            "1/10000000",
+		"+7":                   "7/1",
+		"1e-999999999":         "0/1",
+		"-9223372036854775808": "-9223372036854775808/1",
+	} {
+		got, ok := Number(Value{Raw: text})
+		if !ok || got.String() != want {
+			t.Errorf("Number(%q) = %v, %v, want %s", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"", "NA", "1/3", "0x10", "1_000", "NaN", "Inf", "1e999", "94,3", " 1"} {
+		if got, ok := Number(Value{Raw: text}); ok {
+			t.Errorf("Number(%q) = %v, want none", text, got)
+		}
+	}
+	if got, ok := Number(Value{Raw: "1", IsNull: true}); ok {
+		t.Errorf("Number(NULL) = %v, want none", got)
+	}
+}

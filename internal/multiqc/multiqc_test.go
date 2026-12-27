@@ -112,8 +112,8 @@ func TestGeneralStatsOfTheFixture(t *testing.T) {
 	if got := table.Samples(); len(got) != 9 {
 		t.Errorf("samples = %v, want 9", got)
 	}
-	if table.HasVersion || len(table.Skipped) != 0 {
-		t.Errorf("HasVersion %v, Skipped %v", table.HasVersion, table.Skipped)
+	if len(table.Versions) != 0 || len(table.Skipped) != 0 {
+		t.Errorf("Versions %v, Skipped %v", table.Versions, table.Skipped)
 	}
 }
 
@@ -140,8 +140,8 @@ func TestModuleFastp(t *testing.T) {
 	if len(names) != 20 {
 		t.Errorf("%d columns, want the 20 general fields of fastp: %v", len(names), names)
 	}
-	if got := table.Versions["HG001"]; got != "0.23.4" || !table.HasVersion {
-		t.Errorf("version of HG001 = %q, HasVersion %v, want 0.23.4 from summary.fastp_version", got, table.HasVersion)
+	if got := table.Versions["HG001"]; got != "0.23.4" {
+		t.Errorf("version of HG001 = %q, want 0.23.4 from summary.fastp_version", got)
 	}
 	if got := table.Rows["HG001"]["after_filtering_total_reads"]; got != "593374960.0" {
 		t.Errorf("after_filtering_total_reads = %q", got)
@@ -154,7 +154,7 @@ func TestModuleCutadaptTakesTheVersionFromTheGeneralData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if table.Versions["SRR1067503_1"] != "1.8" || table.Versions["SRR1067505_1"] != "1.8" || !table.HasVersion {
+	if table.Versions["SRR1067503_1"] != "1.8" || table.Versions["SRR1067505_1"] != "1.8" {
 		t.Errorf("versions = %v", table.Versions)
 	}
 	if slices.Contains(columnNames(table), "cutadapt_version") {
@@ -193,8 +193,8 @@ func TestModulesWithoutAVersion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if table.HasVersion || len(table.Versions) != 0 {
-			t.Errorf("%s: HasVersion %v, versions %v", module, table.HasVersion, table.Versions)
+		if len(table.Versions) != 0 {
+			t.Errorf("%s: versions %v", module, table.Versions)
 		}
 	}
 }
