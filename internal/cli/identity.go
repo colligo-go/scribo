@@ -60,8 +60,8 @@ that lost part of its genome can be below 0.8. A pair with fewer than 400
 sites in common, or --min-sites, is not evaluated, with a not_evaluated
 warning: without data somalier gives a relatedness of 0.
 
-What a pair cannot show: two individuals with one sample each that were
-swapped with each other look as they should.
+What a pair cannot show: two individuals swapped with all of their samples, as
+when each has only one, look as they should.
 
 A mismatch is taken back when every pair behind it is imported again, with
 enough data, and agrees with --groups. When a file was wrong, correct it, run

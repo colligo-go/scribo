@@ -105,7 +105,7 @@ Criterion:
 - A planted sample with an alignment rate of 5% among samples at 90% becomes a `suspect` signal, and the `colligo status` of the same database shows it as suspect.
 - A pair of samples swapped in a `somalier.pairs.tsv` generates `identity_mismatch` in both, which the two programs show, and importing the corrected file takes it back in both.
 
-Outcome (2026-12-27): each criterion is covered by a test. The two that reach Colligo were also run with its own program, over studies taken in with `colligo adopt`: one sample at 5% among nine near 90%, and two pairs of samples swapped with each other. `colligo status` showed the first as suspect and the four FASTQs of the second as invalid, and the corrected `somalier.pairs.tsv` cleared them in the two programs. `CONTRACT.md` went to version 4 for that: until then nothing could take back an `identity_mismatch`.
+Outcome (2026-12-27): each criterion is covered by a test. The two that reach Colligo were also run with its own program, over studies taken in with `colligo adopt`: one sample at 5% among nine near 90%, and two individuals with two samples each, one sample of each swapped. `colligo status` showed the first as suspect and the four FASTQs of the second as invalid, and the corrected `somalier.pairs.tsv` cleared them in the two programs. `CONTRACT.md` went to version 4 for that: until then nothing could take back an `identity_mismatch`.
 
 What the tests read is real where there was something real to read: the report of a run of nf-core/rnaseq (`testdata/multiqc/nf-core-rnaseq/`) and three files of somalier (`testdata/somalier/`). The files of NGSCheckMate are written by the tests, in the format of its source. `export-signals`, `--step` and `--fail-on` left the slice for `BACKLOG.md`.
 

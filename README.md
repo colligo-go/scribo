@@ -77,7 +77,7 @@ scribo ingest ngscheckmate --db study.db --groups individuals.txt output_all.txt
 scribo stale --db study.db
 ```
 
-Two individuals with one sample each, swapped with each other, look right to any tool that compares samples.
+Two individuals swapped with all of their samples, as when each has only one, look right to any tool that compares samples.
 
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 

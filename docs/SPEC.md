@@ -740,7 +740,7 @@ Each name is resolved as `--sample` is, and each FASTQ to its root as in §9, `i
 - **Warnings**: an `identity_mismatch` for each pair that contradicts, and a `not_evaluated` for the pairs without enough data, for the samples of `--groups` that the file does not have, and for a file without pairs. The exit status is 0 with all of them: `scribo stale` and `colligo status --require-complete` are the ones that fail.
 - **Only in a public study**, as `outliers --signal`: `detail` says which samples are of one individual.
 
-What a pair cannot show: two individuals with one sample each, swapped with each other, look as they should. Identical twins have one genotype and go in one line of `--groups`. A tumour that lost part of its genome can be below 0.8, which is what `--relatedness-min` is for. Past some hundreds of samples somalier leaves out the pairs that look unrelated and were not declared to it: `SOMALIER_REPORT_ALL_PAIRS=1` makes it write all, and there a mismatch may need it to be taken back.
+What a pair cannot show: two individuals swapped with all of their samples, as when each has only one, look as they should. Identical twins have one genotype and go in one line of `--groups`. A tumour that lost part of its genome can be below 0.8, which is what `--relatedness-min` is for. Past some hundreds of samples somalier leaves out the pairs that look unrelated and were not declared to it: `SOMALIER_REPORT_ALL_PAIRS=1` makes it write all, and there a mismatch may need it to be taken back.
 
 ### diff
 
