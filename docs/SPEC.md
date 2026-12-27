@@ -629,7 +629,7 @@ Formats:
 
 ### Reading a MultiQC report
 
-`internal/multiqc` reads `multiqc_data.json` as written by MultiQC 1.30, streamed through `json.Decoder` with `UseNumber`, so a number keeps the text MultiQC wrote. A file that is not one JSON object, or that has no `report_general_stats_data` object of groups of samples of fields → `invalid_format`, exit 4, with the byte offset of a JSON error.
+`internal/multiqc` reads `multiqc_data.json` as written by MultiQC 1.30 and 1.35, streamed through `json.Decoder` with `UseNumber`, so a number keeps the text MultiQC wrote. A file that is not one JSON object, or that has no `report_general_stats_data` object of groups of samples of fields → `invalid_format`, exit 4, with the byte offset of a JSON error.
 
 - **Source of the values.** `report_general_stats_data`, `group → sample → field → value`, which holds every raw field of each module, already flat. `report_general_stats_headers`, `group → metric → {…}`, says which metrics General Statistics shows, and its `namespace` names the module. `report_saved_raw_data.multiqc_general_stats` holds values scaled for display (STAR's `total_reads` in millions) and is never read. `report_saved_raw_data.multiqc_<module>` is read only to find a tool version.
 - **Module of a group.** The `namespace` of any header of the group, in lower case; a group without headers or namespace is its own module. MultiQC splits a module into several groups (`salmon` and `salmon_3`, both `Salmon`).
@@ -659,7 +659,7 @@ CREATE TABLE "fastp_qc" (
 ) STRICT;
 ```
 
-`--from-multiqc` reads `multiqc_data.json` of MultiQC 1.30 (§10, *Reading a MultiQC report*). By default the table holds the General Statistics: `"sample" TEXT NOT NULL`, then one column per metric, named `<module>.<metric>` and sorted by bytes. `--module NAME` holds that module's per-sample fields instead, named verbatim without a prefix: `"sample" TEXT NOT NULL`, `"tool_version" TEXT`, then the fields sorted by bytes. Either way the table ends in `UNIQUE ("sample")`, so it satisfies the key rule (§4). The same input always prints the same bytes.
+`--from-multiqc` reads `multiqc_data.json` (§10, *Reading a MultiQC report*). By default the table holds the General Statistics: `"sample" TEXT NOT NULL`, then one column per metric, named `<module>.<metric>` and sorted by bytes. `--module NAME` holds that module's per-sample fields instead, named verbatim without a prefix: `"sample" TEXT NOT NULL`, `"tool_version" TEXT`, then the fields sorted by bytes. Either way the table ends in `UNIQUE ("sample")`, so it satisfies the key rule (§4). The same input always prints the same bytes.
 
 `--from` reads a TSV: the header on the first line, cells split at each tab, no escape decoded, a trailing CR removed from each line. `--key` is required (usage error otherwise), names a header column (`column_not_found`, exit 2, with a suggestion, otherwise), may be repeated, and each key column is `NOT NULL` and goes into the `UNIQUE` constraint in the order given. Columns keep the order of the header. A line with more or fewer cells than the header → `invalid_format`, exit 4, naming the line. A key column is always `TEXT`: a file that holds the sample `12` says nothing about the next one, which may hold `0012`, and as numbers the two would be one record. Any other column's type follows the rule below, over its non-empty cells; a column with none is `TEXT`.
 
@@ -792,6 +792,6 @@ Mandatory:
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: fixture with a change by input, by tool and with no cause; each one attributed correctly
 - `outliers`: a planted sample with a high `z` detected; a small group and zero MAD not evaluated
-- `ingest multiqc` of a real `multiqc_data.json` (today MultiQC 1.30 over MultiQC's test data, `testdata/multiqc/`; an nf-core/rnaseq run joins it as a second fixture); `ingest somalier` with a swapped pair generates `identity_mismatch`
+- `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq; `ingest somalier` with a swapped pair generates `identity_mismatch`
 - restricted: `--debug` refused; loose permission refused; `detail` without a real name
 - leakage: sentinel in path and value absent from `argv_shape`, from `detail` and from all output

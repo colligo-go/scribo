@@ -1,8 +1,8 @@
-# MultiQC fixture
+# MultiQC fixtures
 
-`multiqc_data.json` is real MultiQC output over real tool outputs; not produced by nf-core/rnaseq: add an nf-core run as a second fixture when one is available.
+Two real reports: `multiqc_data.json`, MultiQC 1.30 over the outputs of real tools, versioned verbatim, and `nf-core-rnaseq/`, MultiQC 1.35 at the end of a run of nf-core/rnaseq. No value was edited in either.
 
-The file is versioned verbatim, exactly as MultiQC wrote it: no field was edited.
+# `multiqc_data.json`
 
 ## Provenance
 
@@ -62,3 +62,12 @@ cp out/multiqc_data/multiqc_data.json testdata/multiqc/multiqc_data.json
 | FastQC | `SRR1067503_v10_1`, `SRR1067505_v10_1` |
 | fastp | `HG001`, `HG002_son`, `HG003_father`, `HG004_mother` |
 | Salmon | `DRR016125_quant` |
+
+# `nf-core-rnaseq/`
+
+The report of nf-core/rnaseq 3.28.0 with `-profile test,docker` (Nextflow 26.10.9, MultiQC 1.35), run on 2026-12-24 in the neutral directory `/var/tmp/scribo-nfcore`. Its input was a samplesheet of `scribo stale --samplesheet` with two samples of the pipeline's own test data, public yeast RNA-seq: `SRR6357072`, a pair, and `SRR6357073`, a single FASTQ. The pipeline and its test data are under the MIT License.
+
+- `multiqc_data.json`: as MultiQC wrote it, without `report_plot_data`. That is 2.8 of its 2.9 MB, the points of the plots, and Scribo never reads it.
+- `multiqc_software_versions.txt`: verbatim. MultiQC writes it beside the report with the versions the pipeline collected. `star` has one version, `samtools` has two.
+
+It has what the other report has not: modules named after a tool and a part of it (`samtools: stats`, `fastqc (raw)`), and General Statistics with a row for each FASTQ of a pair (`SRR6357072 Read 1`).

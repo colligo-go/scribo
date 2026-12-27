@@ -11,11 +11,12 @@ import (
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
+	"github.com/colligo-go/scribo/internal/multiqc"
 )
 
-func decodeFixture(t *testing.T) map[string]any {
+func decodeReport(t *testing.T, path string) map[string]any {
 	t.Helper()
-	content, err := os.ReadFile(multiqcFixture)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func object(t *testing.T, node any, path ...string) map[string]any {
 
 func alteredFixture(t *testing.T, group, sample, field, value string) string {
 	t.Helper()
-	top := decodeFixture(t)
+	top := decodeReport(t, multiqcFixture)
 	object(t, top, "report_general_stats_data", group, sample)[field] = json.Number(value)
 	content, err := json.Marshal(top)
 	if err != nil {
@@ -63,7 +64,12 @@ func ingest(t *testing.T, path, table, file string, args ...string) result {
 
 func schemaFor(t *testing.T, table string, args ...string) string {
 	t.Helper()
-	got := runScribo(t, append([]string{"schema", "--from-multiqc", multiqcFixture, "--table", table}, args...)...)
+	return schemaOf(t, multiqcFixture, table, args...)
+}
+
+func schemaOf(t *testing.T, report, table string, args ...string) string {
+	t.Helper()
+	got := runScribo(t, append([]string{"schema", "--from-multiqc", report, "--table", table}, args...)...)
 	if got.ExitCode != 0 {
 		t.Fatalf("schema: exit %d, stderr %q", got.ExitCode, got.Stderr)
 	}
@@ -162,46 +168,103 @@ func requireWarnings(t *testing.T, got result, codes ...string) {
 
 func TestIngestGeneralStatsWritesEveryValueOfTheReport(t *testing.T) {
 	t.Parallel()
-	path := newDB(t, golden(t, generalGolden))
+	for name, tt := range map[string]struct {
+		report          string
+		samples, values int
+	}{
+		"MultiQC 1.30 over its test data":  {multiqcFixture, 9, 58},
+		"MultiQC 1.35 from nf-core/rnaseq": {nfcoreFixture, 6, 157},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := newDB(t, schemaOf(t, tt.report, "qc"))
 
-	requireSuccess(t, ingest(t, path, "qc", multiqcFixture))
+			requireSuccess(t, ingest(t, path, "qc", tt.report))
 
-	top := decodeFixture(t)
-	headers := object(t, top, "report_general_stats_headers")
-	data := object(t, top, "report_general_stats_data")
-	columns := tableColumns(t, path, "qc")
-	stored := storedRows(t, path, "qc")
-	samples := map[string]bool{}
-	compared := 0
-	for group, metrics := range headers {
-		for metric, header := range metrics.(map[string]any) {
-			module := strings.ToLower(header.(map[string]any)["namespace"].(string))
-			column := columns[module+"."+metric]
-			for sample, fields := range object(t, data, group) {
-				samples[sample] = true
-				raw, ok := jsonText(fields.(map[string]any)[metric])
-				if !ok {
-					continue
+			top := decodeReport(t, tt.report)
+			headers := object(t, top, "report_general_stats_headers")
+			data := object(t, top, "report_general_stats_data")
+			columns := tableColumns(t, path, "qc")
+			stored := storedRows(t, path, "qc")
+			samples := map[string]bool{}
+			compared := 0
+			for group, metrics := range headers {
+				for metric, header := range metrics.(map[string]any) {
+					module := strings.ToLower(header.(map[string]any)["namespace"].(string))
+					column := columns[module+"."+metric]
+					for sample, fields := range object(t, data, group) {
+						samples[sample] = true
+						raw, ok := jsonText(fields.(map[string]any)[metric])
+						if !ok {
+							continue
+						}
+						want, err := db.Canonical(column, raw)
+						if err != nil {
+							t.Fatalf("%s of %s: %v", column.Name, sample, err)
+						}
+						if got := stored[sample][column.Name]; got != want {
+							t.Errorf("%s of %s = %+v, want %+v", column.Name, sample, got, want)
+						}
+						compared++
+					}
 				}
-				want, err := db.Canonical(column, raw)
-				if err != nil {
-					t.Fatalf("%s of %s: %v", column.Name, sample, err)
-				}
-				if got := stored[sample][column.Name]; got != want {
-					t.Errorf("%s of %s = %+v, want %+v", column.Name, sample, got, want)
-				}
-				compared++
 			}
-		}
+			if len(stored) != len(samples) || len(stored) != tt.samples {
+				t.Errorf("%d records for %d samples, want %d", len(stored), len(samples), tt.samples)
+			}
+			if compared != tt.values {
+				t.Errorf("compared %d values, want %d", compared, tt.values)
+			}
+			if got := query(t, path, "SELECT count(*), exit_code FROM tool_runs"); got[0][0] != "1" || got[0][1] != "0" {
+				t.Errorf("tool_runs = %v, want one run with exit 0", got)
+			}
+		})
 	}
-	if len(stored) != len(samples) || len(stored) != 9 {
-		t.Errorf("%d records for %d samples", len(stored), len(samples))
+}
+
+func TestIngestEveryModuleOfAnNfCoreReport(t *testing.T) {
+	t.Parallel()
+	file, err := os.Open(nfcoreFixture)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if compared < 40 {
-		t.Errorf("compared only %d values", compared)
+	defer file.Close()
+	report, err := multiqc.Read(file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := query(t, path, "SELECT count(*), exit_code FROM tool_runs"); got[0][0] != "1" || got[0][1] != "0" {
-		t.Errorf("tool_runs = %v, want one run with exit 0", got)
+	modules := report.Modules()
+	if len(modules) != 13 {
+		t.Fatalf("modules = %q, want the 13 of the run", modules)
+	}
+	for _, module := range modules {
+		t.Run(module, func(t *testing.T) {
+			t.Parallel()
+			want, err := report.Module(module)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := newDB(t, schemaOf(t, nfcoreFixture, "qc", "--module", module))
+
+			got := ingest(t, path, "qc", nfcoreFixture, "--module", module)
+
+			if got.ExitCode != 0 || got.Stdout != "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", got.ExitCode, got.Stdout, got.Stderr)
+			}
+			columns := tableColumns(t, path, "qc")
+			stored := storedRows(t, path, "qc")
+			if len(stored) == 0 || len(stored) != len(want.Rows) {
+				t.Errorf("%d records for %d samples", len(stored), len(want.Rows))
+			}
+			for sample, row := range want.Rows {
+				for name, text := range row {
+					value, err := db.Canonical(columns[name], db.Value{Raw: text})
+					if err != nil || stored[sample][name] != value {
+						t.Errorf("%s of %s = %+v, want %+v (%v)", name, sample, stored[sample][name], value, err)
+					}
+				}
+			}
+		})
 	}
 }
 
