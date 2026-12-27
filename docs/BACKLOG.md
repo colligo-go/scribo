@@ -26,6 +26,14 @@ Status: in a pipeline a sample is rarely deleted — it is invalidated with a st
 
 Unlocks when: a real case of removal appears that needs a correct history of the act of removing.
 
+### `export-signals`
+
+`scribo export-signals --db DB [--since TIMESTAMP] [--format json]`: signals, invariant violations and `reconciled` rows as cases for Colligo's corpus of failures (`CONTRACT.md` §8). In a restricted study it would refuse without `--allow-restricted-export`.
+
+Status: Colligo's `FAILURES.md` does not exist, so nobody would read what it writes. `input_signals` and the `_history` tables already hold everything it would export.
+
+Unlocks when: Colligo has the corpus, or someone asks for the signals outside the database.
+
 ### `--file` for a single record
 
 Read values from a metrics file into a single record.
@@ -142,9 +150,19 @@ Unlocks when: the univariate one lets through a real case that the multivariate 
 
 ---
 
+## `--step` — a label for the pipeline step
+
+A name for the step of the pipeline that a run belongs to, kept in `tool_runs.step`, to filter `outliers` or to group runs.
+
+Status: the column exists, by `CONTRACT.md` §3, and `log --with-runs` shows it, but no command fills it. A table usually holds the results of one step already.
+
+Unlocks when: one table holds the results of several steps, and telling them apart by a column of the table is not enough.
+
+---
+
 ## Persistent configuration
 
-A config file for defaults of `--db`, `--busy-timeout`, `--step`.
+A config file for defaults of `--db` and `--busy-timeout`.
 
 Unlocks when: repeating the same flags becomes friction. Today shell variables solve it.
 

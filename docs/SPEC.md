@@ -542,7 +542,6 @@ A sample goes in only when running it again can clear its results. It is left ou
 --table          name of the table                    mandatory where indicated
 --journal-mode   wal|delete                           optional, default detected
 --busy-timeout   ms                                   optional, default 5000
---step           label of the pipeline step           optional, stored in tool_runs
 --rules          path of scribo.rules.toml            optional
 --quiet          suppresses non-essential stdout
 --debug          logs SQL and timings on stderr       forbidden on a restricted database
@@ -578,7 +577,7 @@ scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-
 
 `FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db` or `--table`; neither `--key` nor `--sample`; an empty `--sample`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key, `--key sample=S` with `--sample` included; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch`, `--step`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch`, `--quiet` or `--debug` yet; they arrive in later slices.
 
 `--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3), so naming a sample either way is one record. The match is exact: accessions differ by one digit, so there is no suggestion, only the number of samples and one accession as an example. A sample that is not there is `unknown_sample` (exit 3), and a database without a Colligo study is `colligo_required` (exit 2); neither writes anything.
 
@@ -709,20 +708,12 @@ Cause `none` is highlighted: it is non-determinism. Exit code 0 if nothing above
 ### outliers
 
 ```
-scribo outliers --db DB --table T --field F [--step S] [--group-by COL] [--z 3.5] [--signal]
+scribo outliers --db DB --table T --field F [--group-by COL] [--z 3.5] [--signal]
 ```
 
 Per field, within each group: median `m`, MAD `d`, and `z = 0.6745 · (x − m) / d`. `|z|` above the limit is an outlier. A group with fewer than 8 samples → not evaluated, warning. `d = 0` → not evaluated, warning.
 
 `--signal` stores `suspect` in `input_signals` for the inputs of each outlier, with `source = outlier:<field>` and the `z` in `detail`. Without `--signal`, it only prints.
-
-### signals
-
-```
-scribo export-signals --db DB [--since TIMESTAMP] [--format json]
-```
-
-Exports signals, invariant violations and `reconciled` rows as cases for Colligo's failure corpus.
 
 ---
 
@@ -734,7 +725,6 @@ With a restricted `study_meta`, or `--restricted`:
 - Permission `0600` expected; looser → error, `--allow-insecure-permissions` recorded.
 - Path in a synced folder → error, `--allow-synced-path`.
 - `detail` of signals and error messages use Colligo's opaque identifiers, never the real name.
-- `export-signals` refuses without `--allow-restricted-export`.
 
 ---
 

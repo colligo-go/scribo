@@ -97,7 +97,7 @@ One real run closed the slice. In a study of three samples, made as `testdata/co
 
 ## Slice 4 — Looking at the results (current)
 
-Scope: `diff` with tolerance and cause; `outliers` with robust z-score and `--signal`; `ingest somalier` and `ingest ngscheckmate`; `export-signals`.
+Scope: `diff` with tolerance and cause; `outliers` with robust z-score and `--signal`; `ingest somalier` and `ingest ngscheckmate`.
 
 Criterion:
 

@@ -122,7 +122,7 @@ It is the "semantic diff" that Colligo recorded as the idea of highest scientifi
 
 Colligo does not align reads, by decision. But the pipeline does, and Scribo stores the result. A sample with an alignment rate of 5% among samples with 90% suggests a swapped organism or a wrong file.
 
-`scribo outliers --field F --step S` uses a robust z-score — median and MAD per field and step, because mean and standard deviation are dragged by the outlier itself — and records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
+`scribo outliers --field F` uses a robust z-score — median and MAD per field, because mean and standard deviation are dragged by the outlier itself — and records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
 
 ### Identity confirmed by genotype
 
@@ -232,7 +232,7 @@ Decision: **option 3**. One module would tie the two versions to the same tags, 
 | End-to-end completeness            | expected results in `[results]`     | `status` with the complete funnel        |
 | Scrub priority                     | count in `result_inputs`            | scrub of what matters most first         |
 | Garbage collection with provenance | `result_inputs` as usage history    | `gc` that knows what is regenerable      |
-| Corpus of real failures            | `export-signals`                    | `FAILURES.md` and benchmark              |
+| Corpus of real failures            | `export-signals` (`BACKLOG.md`)     | `FAILURES.md` and benchmark              |
 
 ### What Colligo gives Scribo
 
