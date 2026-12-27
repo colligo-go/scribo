@@ -146,6 +146,7 @@ func TestOutputThatDoesNotFitOnTheDiskIsAnIOError(t *testing.T) {
 		"query":            {"query", "--db", path, "--table", "rnaseq_qc"},
 		"export":           {"export", "--db", path, "--table", "rnaseq_qc"},
 		"log":              {"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1"},
+		"diff":             {"diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "2"},
 		"schema":           {"schema", "--from", tsv, "--table", "new_qc", "--key", "sample"},
 		"upsert --dry-run": {"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1", "note=x", "--dry-run"},
 	} {

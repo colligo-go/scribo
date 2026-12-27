@@ -112,9 +112,13 @@ A result cannot contradict the input: mapped reads ≤ reads of the FASTQ; reads
 
 `scribo diff --run A --run B` compares field by field, with a per-field tolerance, and attributes the cause of each change:
 
-- **input:** some input root of the record differs between the runs;
-- **tool:** `tool_version` or `step` differs in `tool_runs`;
-- **no apparent cause:** identical inputs and versions, different result — non-determinism, the alert that almost nobody gives.
+- **input:** the inputs declared for the value differ;
+- **tool:** its `tool_version` differs. The first design compared the `tool_version` of `tool_runs`, which is the version of Scribo: an upgrade of Scribo would have explained every change, and one of STAR none;
+- **outside:** somebody changed it with another program;
+- **none:** identical inputs and versions, different result — non-determinism, the alert that almost nobody gives;
+- **unknown:** what was declared is not enough to tell.
+
+`none` accuses a tool, so it needs proof. An input or a version that is the same as before is not stored twice, and a run that declares both again left the same trace as one that declares nothing: the shape of the command (`tool_runs.argv_shape`) now says which of the two it was. What nobody declared is `unknown`, never `none`.
 
 It is the "semantic diff" that Colligo recorded as the idea of highest scientific value, with Scribo as the natural substrate.
 

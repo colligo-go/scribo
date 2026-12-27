@@ -120,3 +120,27 @@ func TestReadmeMultiQCRuns(t *testing.T) {
 		t.Errorf("query output = %q", output)
 	}
 }
+
+func TestReadmeDiffRuns(t *testing.T) {
+	t.Parallel()
+	lines := readmeSection(t, "What changed between two runs, and why")
+	if len(lines) != 1 {
+		t.Fatalf("the section has %d lines, want 1", len(lines))
+	}
+	path := newDB(t, golden(t, fastpGolden))
+	requireSuccess(t, ingest(t, path, "fastp_qc", multiqcFixture, "--module", "fastp"))
+	changed := alteredFixture(t, "fastp", "HG001", "after_filtering_q30_rate", "0.5")
+	requireSuccess(t, ingest(t, path, "fastp_qc", changed, "--module", "fastp"))
+	args := strings.Fields(lines[0])[1:]
+	for i := range args {
+		if i > 0 && args[i-1] == "--db" {
+			args[i] = path
+		}
+	}
+
+	got := requireOutput(t, runScribo(t, args...))
+
+	if !strings.HasPrefix(got, diffHeader+"[[\"sample\",\"HG001\"]]\tafter_filtering_q30_rate\t") || strings.Count(got, "\n") != 2 {
+		t.Errorf("output = %q, want the one value that changed", got)
+	}
+}

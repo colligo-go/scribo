@@ -277,6 +277,7 @@ func TestTableNameInAnotherCaseIsRefusedByEveryCommand(t *testing.T) {
 		"log":     append([]string{"log", "--db", path, "--table", "RNASEQ_QC"}, key...),
 		"query":   {"query", "--db", path, "--table", "RNASEQ_QC"},
 		"export":  {"export", "--db", path, "--table", "RNASEQ_QC"},
+		"diff":    {"diff", "--db", path, "--table", "RNASEQ_QC", "--run", "1", "--run", "2"},
 		"ingest":  {"ingest", "multiqc", "--db", path, "--table", "RNASEQ_QC", multiqcFixture},
 	} {
 		got := runScribo(t, args...)
@@ -304,6 +305,9 @@ func TestHistoryTableCreatedInAnotherCaseStillWorks(t *testing.T) {
 	}
 	if got := logS1(t, path, "--field", "note", "--at", "run:1"); got.ExitCode != 0 || !strings.Contains(got.Stdout, "note\tok\t") {
 		t.Errorf("log --at run:1: exit %d, stdout %q, stderr %q, want the value of the first run", got.ExitCode, got.Stdout, got.Stderr)
+	}
+	if lines := requireData(t, runScribo(t, "diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "2")); len(lines) != 2 {
+		t.Errorf("diff printed %q, want the header and the note", lines)
 	}
 }
 

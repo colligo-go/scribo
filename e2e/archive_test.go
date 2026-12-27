@@ -36,6 +36,7 @@ func readings(t *testing.T, path string) map[string]result {
 		"export":       runScribo(t, "export", "--db", path, "--table", "rnaseq_qc", "--format", "csv"),
 		"log":          logS1(t, path, "--with-runs"),
 		"log --at run": logS1(t, path, "--at", "run:2"),
+		"diff":         runScribo(t, "diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "3"),
 	}
 	for name, got := range readings {
 		if got.ExitCode != 0 || got.Stderr != "" || got.Stdout == "" {

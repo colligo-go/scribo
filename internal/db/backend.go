@@ -49,6 +49,7 @@ const VersionColumn = "tool_version"
 type HistoryRow struct {
 	ID        int64
 	RunID     int64
+	RecordKey string
 	Field     string
 	Source    string
 	ChangedAt string
@@ -104,6 +105,16 @@ type InputEdge struct {
 	RecordKey string
 	Field     string
 	Input     Input
+}
+
+// RecordedEdge has in LastRow the id of the last row that its run wrote in
+// the history of the table, and 0 when it wrote none, because the values were
+// already there. The ids of the two tables cannot be compared.
+type RecordedEdge struct {
+	InputEdge
+	RunID      int64
+	RecordedAt string
+	LastRow    int64
 }
 
 // File has an empty Root until Colligo reads the file, and a nil Verified
@@ -264,6 +275,10 @@ type Backend interface {
 	// Edges gives only the current edges, as Tx.CurrentInputs defines them.
 	Edges(ctx context.Context) ([]InputEdge, error)
 
+	// EdgeHistory gives every edge of the fields of the records, current or
+	// not, in the order of the commits.
+	EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]RecordedEdge, error)
+
 	// ChangedSince is true when a record has history after the given row, is
 	// gone, or is not what its history says, because it was changed outside
 	// Scribo. It gives no value: one read outside a Tx must never feed a write.
@@ -280,11 +295,18 @@ type Backend interface {
 	// HistoryOf gives the rows of every field when field is empty.
 	HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
 
+	// HistoryAt gives the last row of each field of each record among those
+	// whose id is not greater, in the order of the record and the field.
+	HistoryAt(ctx context.Context, table string, id int64) ([]HistoryRow, error)
+
 	// RecordExists must never feed a write: Tx.SelectRow does that.
 	RecordExists(ctx context.Context, table string, key Key) (bool, error)
 
+	// Runs has no entry for a run of another tool.
 	Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
 
+	// LastRowOfRun gives false for a run that wrote no row in the history of
+	// the table, with the last row of the runs before it.
 	LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
 
 	// BeginRun commits at once, so that the run survives a failed write.

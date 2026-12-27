@@ -178,6 +178,8 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"BeginTx":       func(ctx context.Context) error { _, err := backend.BeginTx(ctx); return err },
 		"HistoryOf":     func(ctx context.Context) error { _, err := backend.HistoryOf(ctx, "rnaseq_qc", "[]", ""); return err },
 		"RecordExists":  func(ctx context.Context) error { _, err := backend.RecordExists(ctx, "rnaseq_qc", s1()); return err },
+		"HistoryAt":     func(ctx context.Context) error { _, err := backend.HistoryAt(ctx, "rnaseq_qc", 1); return err },
+		"EdgeHistory":   func(ctx context.Context) error { _, err := backend.EdgeHistory(ctx, "rnaseq_qc", nil); return err },
 		"Runs":          func(ctx context.Context) error { _, err := backend.Runs(ctx, []int64{1}); return err },
 		"LastRowOfRun":  func(ctx context.Context) error { _, _, err := backend.LastRowOfRun(ctx, "rnaseq_qc", 1); return err },
 		"BeginRun":      func(ctx context.Context) error { _, err := backend.BeginRun(ctx, db.RunMeta{}); return err },

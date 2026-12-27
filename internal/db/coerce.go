@@ -3,6 +3,7 @@ package db
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -79,6 +80,16 @@ func storedNumber(affinity, text string) (any, error) {
 		return int64(f), nil
 	}
 	return f, nil
+}
+
+// Number is the exact value of a decimal that Render wrote. A NULL has none,
+// and neither has a text that Coerce would refuse in a numeric column.
+func Number(v Value) (*big.Rat, bool) {
+	canonical, err := Canonical(Column{Affinity: "NUMERIC", DeclaredType: "NUMERIC"}, v)
+	if err != nil {
+		return nil, false
+	}
+	return new(big.Rat).SetString(canonical.Raw)
 }
 
 // IsNumeric is false for DATE, DATETIME and BOOLEAN, which SQLite makes

@@ -62,6 +62,8 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 			_, err := backend.HistoryOf(gone, "rnaseq_qc", `[["replicate","1"],["sample","S1"]]`, "")
 			return err
 		},
+		"HistoryAt":    func() error { _, err := backend.HistoryAt(gone, "rnaseq_qc", 1); return err },
+		"EdgeHistory":  func() error { _, err := backend.EdgeHistory(gone, "rnaseq_qc", []string{"[]"}); return err },
 		"RecordExists": func() error { _, err := backend.RecordExists(gone, "rnaseq_qc", s1()); return err },
 		"Runs":         func() error { _, err := backend.Runs(gone, []int64{runID}); return err },
 		"LastRowOfRun": func() error { _, _, err := backend.LastRowOfRun(gone, "rnaseq_qc", runID); return err },

@@ -10,6 +10,7 @@ targets=(
   FuzzParseAt:./internal/cli
   FuzzParseResult:./internal/cli
   FuzzParseWhere:./internal/validate
+  FuzzParseTolerance:./internal/validate
   FuzzEscape:./internal/cli
   FuzzParseRules:./internal/rules
   FuzzMultiQCRead:./internal/multiqc

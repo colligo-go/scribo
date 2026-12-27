@@ -39,10 +39,10 @@ var Codes = []CodeInfo{
 	{CodeUnknownSample, Data, "the sample is not in Colligo's samples"},
 	{CodeInvariantViolated, Data, "a rule of scribo.rules.toml is violated"},
 	{CodeStaleResults, Data, "stale results were found"},
-	{CodeNondeterministic, Data, "a result changed with identical inputs and tool"},
+	{CodeNondeterministic, Data, "a result changed with the same input and the same tool version"},
 	{CodeConstraintFailed, Data, "the database refused a value: NOT NULL, UNIQUE, CHECK or a trigger"},
 	{CodeAmbiguousKey, Data, "the key matches more than one record"},
-	{CodeRunNotFound, Data, "the run wrote nothing in this table"},
+	{CodeRunNotFound, Data, "the run wrote nothing in this table, or is not one of Scribo"},
 	{CodeInputNotFound, File, "an --input file does not exist"},
 	{CodeInvalidRules, File, "scribo.rules.toml cannot be read or parsed"},
 	{CodeFileNotFound, File, "the database or another file does not exist"},
@@ -65,4 +65,5 @@ var Codes = []CodeInfo{
 	{CodeMetricsSkipped, WarningStatus, "metrics that are objects or lists were left out"},
 	{CodeInputUnverified, WarningStatus, "an input is not under Colligo's custody; its root was computed from the bytes"},
 	{CodeSheetIncomplete, WarningStatus, "a sample to run again, or a file of one, could not go into the samplesheet"},
+	{CodeRunUnchanged, WarningStatus, "a run to compare changed nothing in this table"},
 }

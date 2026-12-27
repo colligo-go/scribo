@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -70,6 +71,41 @@ func (b *Backend) Edges(ctx context.Context) ([]db.InputEdge, error) {
 	for rows.Next() {
 		var edge db.InputEdge
 		if err := rows.Scan(&edge.Table, &edge.RecordKey, &edge.Field, &edge.Input.Kind, &edge.Input.Root); err != nil {
+			return nil, translate(err)
+		}
+		edges = append(edges, edge)
+	}
+	return edges, translate(rows.Err())
+}
+
+func (b *Backend) EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]db.RecordedEdge, error) {
+	if err := b.guard(); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"result_inputs", historyTableName(table)} {
+		exists, err := tableExistsInAnyCase(ctx, b.read, name)
+		if err != nil || !exists {
+			return nil, err
+		}
+	}
+	wanted, err := json.Marshal(recordKeys)
+	if err != nil {
+		return nil, translate(err)
+	}
+	rows, err := b.read.QueryContext(ctx, fmt.Sprintf(`SELECT result_table, record_key, field, input_kind, input_root, run_id, recorded_at, ifnull(last_row, 0)
+		FROM result_inputs LEFT JOIN (SELECT run_id, max(id) AS last_row FROM %s GROUP BY run_id) USING (run_id)
+		WHERE result_table = ? AND field IS NOT NULL AND record_key IN (SELECT value FROM json_each(?))
+		ORDER BY id`, quoteIdent(historyTableName(table))), table, string(wanted))
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+
+	var edges []db.RecordedEdge
+	for rows.Next() {
+		var edge db.RecordedEdge
+		if err := rows.Scan(&edge.Table, &edge.RecordKey, &edge.Field, &edge.Input.Kind, &edge.Input.Root,
+			&edge.RunID, &edge.RecordedAt, &edge.LastRow); err != nil {
 			return nil, translate(err)
 		}
 		edges = append(edges, edge)

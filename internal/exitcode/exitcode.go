@@ -60,6 +60,7 @@ const (
 	CodeMetricsSkipped     = "metrics_skipped"
 	CodeInputUnverified    = "input_unverified"
 	CodeSheetIncomplete    = "sheet_incomplete"
+	CodeRunUnchanged       = "run_unchanged"
 )
 
 type Error struct {

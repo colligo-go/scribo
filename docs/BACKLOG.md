@@ -52,6 +52,16 @@ Unlocks when: a real case of "I want to reset this record keeping only these fie
 
 ---
 
+## `--fail-on` on `diff`
+
+`--fail-on input,tool,none`: choose which causes end with exit 3.
+
+Status: only `none` does, the one a pipeline cannot explain. The other causes are in the output, so a script finds them with `--format json` and `jq`.
+
+Unlocks when: a real pipeline has to stop on another cause.
+
+---
+
 ## `--where` with OR, parentheses, LIKE, IN
 
 Complex filters. Today only AND of basic operators.

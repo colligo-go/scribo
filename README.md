@@ -50,6 +50,14 @@ scribo stale --db study.db
 scribo stale --db study.db --samplesheet again.csv --template nfcore-rnaseq
 ```
 
+## What changed between two runs, and why
+
+`diff` compares a table as two runs left it. For each value that changed it says why: another input, another version of the tool, a change made outside Scribo, or none of these, which ends with exit 3, since the same input and the same tool gave another number. When what was declared is not enough to tell, it says `unknown` and what is missing. The number of a run is the `run_id` of `scribo log`.
+
+```sh
+scribo diff --db study.db --table fastp_qc --run 1 --run 2 --tolerance after_filtering_q30_rate=0.1%
+```
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

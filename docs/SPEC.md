@@ -71,9 +71,10 @@ type Backend interface {
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
     InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
     Edges(ctx context.Context) ([]InputEdge, error)
+    EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]RecordedEdge, error)
     ChangedSince(ctx context.Context, columns []Column, table, recordKey string, historyID int64) (bool, error)
-    HistoryBetween(ctx context.Context, table string, runA, runB int64) ([]HistoryRow, error)
     HistoryOf(ctx context.Context, table, recordKey, field string) ([]HistoryRow, error)
+    HistoryAt(ctx context.Context, table string, id int64) ([]HistoryRow, error)
     RecordExists(ctx context.Context, table string, key Key) (bool, error)
     Runs(ctx context.Context, ids []int64) (map[int64]RunInfo, error)
     LastRowOfRun(ctx context.Context, table string, runID int64) (int64, bool, error)
@@ -99,7 +100,7 @@ type Tx interface {
 
 `SelectRows` serves `query` and `export`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce` (§7). Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
 
-`HistoryOf`, `RecordExists`, `Runs`, `LastRowOfRun` and the `KeyInUse` of `Backend` serve `log` and never feed the history: they read outside any transaction. `HistoryOf` on a table without `{table}_history` returns no rows and creates nothing.
+`HistoryOf`, `RecordExists`, `Runs`, `LastRowOfRun` and the `KeyInUse` of `Backend` serve `log`, and the same `Runs` and `LastRowOfRun`, with `HistoryAt` and `EdgeHistory`, serve `diff`. None of them feeds the history: they read outside any transaction, and on a table without `{table}_history` they return no rows and create nothing. `LastRowOfRun` says when the run wrote no row in the table and gives the last one of the runs before it. `HistoryAt` gives the last row of each field of each record up to an `id`, and `EdgeHistory` every edge of some records, each with the last row its run wrote in the history of the table: the ids of the two tables are different sequences, and that row is what places an edge among the values.
 
 `TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
 
@@ -213,6 +214,13 @@ type InputEdge struct {
     Input     Input
 }
 
+type RecordedEdge struct {
+    InputEdge
+    RunID      int64
+    RecordedAt string
+    LastRow    int64
+}
+
 type File struct {
     Root     string
     Path     string
@@ -255,6 +263,7 @@ type Edge struct {
 type HistoryRow struct {
     ID        int64
     RunID     int64
+    RecordKey string
     Field     string
     Source    string
     ChangedAt string
@@ -286,7 +295,7 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 - The contract tables Scribo writes (`tool_runs`, `result_inputs`, `input_signals`) are checked, each one that exists, against a reference, not against a hand-written column list. `Open` runs the DDL of `CONTRACT.md` in a separate in-memory database and compares, in both, `PRAGMA table_info` (name, type, NOT NULL, default, primary key, position), `PRAGMA foreign_key_list` and the `strict` flag of `PRAGMA table_list`. The DDL in `internal/db/contract.go` is the single source of truth, and a test checks that it and the SQL blocks of `CONTRACT.md` are the same. The first difference is named in the `contract_mismatch` message (exit 2) and nothing is written. Known limit: `CHECK` constraints appear in none of these PRAGMAs and are not compared.
 - `BeginRun` and `EndRun` each run in their own transaction, so the `tool_runs` row is committed before the write it describes and survives its rollback. `EndRun` only closes an open row whose `tool` is `scribo`; anything else is an `internal` error.
 - Filesystem detection is `statfs` on the database directory: the Linux magic numbers of `linux/magic.h` and the macOS `f_fstypename`. Only a filesystem that `CONTRACT.md` §2 lists as local opens in `WAL`; any other, known to be a network or not known at all, opens in `DELETE` and produces a `network_filesystem` warning that names it. Linux and macOS are the only targets.
-- `query`, `export` and `log` open with `ReadOnly`, and leave every byte of the database as it was. Everything one of them reads comes from one read transaction, so a write that another process commits in the middle of a command is not half in its answer. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
+- `query`, `export`, `log`, `stale` and `diff` open with `ReadOnly`, and leave every byte of the database as it was. Everything one of them reads comes from one read transaction, so a write that another process commits in the middle of a command is not half in its answer. On a local filesystem they do not touch the journal mode (the byte 18 of the file tells which one it is). A `WAL` database that cannot be written, by the permissions of the file, of its directory or of the mount, is an archive: it is opened with `mode=ro&immutable=1`, which needs neither locks nor the `-wal` and `-shm` files that SQLite would otherwise create next to it and could not remove. `Close` compares the size and the modification time with those taken before, and returns `db_busy` when they differ, so nothing is printed from a file that changed while it was read. An archive with a `-wal` file that is not empty holds changes outside the database file: on a local filesystem SQLite reads them as usual; on any other it is `permission_denied` (exit 5), and the message says to copy both files to a local directory.
 
 Then:
 
@@ -703,18 +712,34 @@ There is no parser per tool (fastp, cutadapt, FastQC): MultiQC already reads mor
 ### diff
 
 ```
-scribo diff --db DB --table T --run A --run B [--tolerance F=0.01]... [--format tsv|json]
+scribo diff --db DB --table T --run A --run B [--tolerance F=NUMBER[%]]... [--format tsv|json]
 ```
 
-For each record and field with a value in both runs: absolute and relative difference; a change above the tolerance is reported with the cause:
+Compares the table as run `A` left it with the same table as run `B` left it. Each line is a value that both have and that differs, in the order of `record_key` and field, under the header `record_key  field  old  new  difference  percent  cause  detail`; JSON has the same keys, with `record_key` as an array and every other value as text or `null`. `diff` reads the history and never the table, and writes nothing.
 
-| Cause   | Condition                                                           |
-| ------- | ------------------------------------------------------------------- |
-| `input` | the set of the record's input roots differs between A and B         |
-| `tool`  | `tool_version` or `step` differs between the `tool_runs` of A and B |
-| `none`  | identical inputs and tool                                           |
+- **What a run left** is, for each field of each record, the `new_value` of its last history row up to the last one the run wrote in this table, as in `log --at run:N`. The two runs go in any order: `old` is of the first `--run`. A value that only one of the two has is not a change, and `tool_version` has no line of its own: it is a cause.
+- **A run without a row in the table** that ended well stands for the table as the runs before it left it, by their numbers, with a `run_unchanged` warning: it repeated every value, or wrote to another table, and the database does not tell which. A run that does not exist, is Colligo's, failed or did not end is `run_not_found`, exit 3.
+- **The difference** is `new − old`, exact, and `percent` is that over the absolute value of `old`, with four significant digits. Both are NULL when the column is not numeric (§7) or no longer exists, or when one of the two is not a number; `percent` is NULL when `old` is 0.
+- **`--tolerance`** leaves out a change of the field up to `NUMBER`, included, or up to `NUMBER` percent of the absolute value of `old`. It never leaves out a change from or to NULL. On a column that is not numeric it is `untyped_comparison`, exit 2; the same field twice is a usage error.
 
-Cause `none` is highlighted: it is non-determinism. Exit code 0 if nothing above the tolerance, 3 if there is a change with cause `none`, 0 with a report in the other cases. `--fail-on input,tool,none` chooses what fails.
+| Cause     | Condition                                                                 |
+| --------- | ------------------------------------------------------------------------- |
+| `outside` | one of the two values was put there outside Scribo: its row is `reconciled` |
+| `input`   | the inputs of the two values are known and are not the same               |
+| `tool`    | the `tool_version` of the two is known and is not the same                |
+| `none`    | the inputs and the `tool_version` of the two are known, and are the same  |
+| `unknown` | nothing above: one of them is not known                                   |
+
+`input` and `tool` come together as `input,tool`. `detail` says what differs and what is not known, or, for `none`, what is the same. The version of Scribo and the `step` of the run are never a cause: neither made the number.
+
+`none` accuses the tool of not being deterministic, so it needs proof on both sides and never the lack of it:
+
+- The **inputs** of a value are the last edges its field had at that moment (`CONTRACT.md` §3), when the run that added them is the one that wrote the value or a later one, or when the run that wrote the value `declares` its `inputs` (§5). Otherwise they are those of an older value, and nothing says that this one had the same.
+- The **version** is the last `tool_version` the record had at that moment, by the same rule. It speaks for every value of the record, which is why a table holds the results of one tool. NULL, empty text and a version changed outside Scribo are not known. When `tool_version` is part of the unique key, it is the one in the `record_key`.
+- A run that added only edges has no history row to be placed by. Its number and the time of its edges place it, when they agree; when they do not, because the clocks of two machines differ, its inputs are not known.
+- A run from before Scribo recorded `declares` leaves `unknown` where a newer one would leave `none`.
+
+The exit status is 3, with `nondeterministic_change`, when the cause of a change is `none`, and 0 otherwise.
 
 ### outliers
 
@@ -759,9 +784,11 @@ ERROR [<typed_code>]: <main message>
 
 Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`.
 
-New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
+New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3) and the warning `run_unchanged` (a run given to `diff` changed nothing in the table).
+
+New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table, and `diff` for one that cannot be compared; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 
 New in Slice 1: `constraint_failed` (the database refused a value: NOT NULL, UNIQUE, CHECK or a trigger; exit 3), `reserved_table` (the table is one Scribo or Colligo owns, or a `_history` or `sqlite_` table; exit 2), `ambiguous_key` (a key matches more than one record because its columns are not UNIQUE; exit 3), `io_error` (a database error with no more specific code, exit 5) and the warnings `network_filesystem`, `history_reconciled` and `history_approximate` (§6), which never change the exit status.
 
@@ -801,7 +828,7 @@ Mandatory:
 - reading: a write that lands in the middle of a command that only reads is not half in its answer
 - staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain; a used result edited or deleted with `sqlite3` makes stale what was built on it
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
-- `diff`: fixture with a change by input, by tool and with no cause; each one attributed correctly
+- `diff`: one planted change of each cause, each attributed correctly, and only the one with no cause exits with 3; a run that repeats every value, one that changes only the inputs, and one from before `declares`; ids that do not follow the numbers of the runs
 - `outliers`: a planted sample with a high `z` detected; a small group and zero MAD not evaluated
 - `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq; `ingest somalier` with a swapped pair generates `identity_mismatch`
 - restricted: `--debug` refused; loose permission refused; `detail` without a real name

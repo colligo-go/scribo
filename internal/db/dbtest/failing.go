@@ -132,6 +132,13 @@ func (f *Failing) Edges(ctx context.Context) ([]db.InputEdge, error) {
 	return f.Backend.Edges(ctx)
 }
 
+func (f *Failing) EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]db.RecordedEdge, error) {
+	if err := f.fail("EdgeHistory"); err != nil {
+		return nil, err
+	}
+	return f.Backend.EdgeHistory(ctx, table, recordKeys)
+}
+
 func (f *Failing) ChangedSince(ctx context.Context, columns []db.Column, table, recordKey string, historyID int64) (bool, error) {
 	if err := f.fail("ChangedSince"); err != nil {
 		return false, err
@@ -151,6 +158,13 @@ func (f *Failing) HistoryOf(ctx context.Context, table, recordKey, field string)
 		return nil, err
 	}
 	return f.Backend.HistoryOf(ctx, table, recordKey, field)
+}
+
+func (f *Failing) HistoryAt(ctx context.Context, table string, id int64) ([]db.HistoryRow, error) {
+	if err := f.fail("HistoryAt"); err != nil {
+		return nil, err
+	}
+	return f.Backend.HistoryAt(ctx, table, id)
 }
 
 func (f *Failing) RecordExists(ctx context.Context, table string, key db.Key) (bool, error) {
