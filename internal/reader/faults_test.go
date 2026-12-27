@@ -240,3 +240,22 @@ func TestLogAtRunIsNotMixedWithAWriteThatLandsMidway(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryBackendFailureOfTheSearchForOutliersIsReturned(t *testing.T) {
+	path := dbtest.ColligoStudy(t, "study.sql")
+	change(t, path, `CREATE TABLE qc (sample TEXT UNIQUE, rate REAL)`)
+	change(t, path, `INSERT INTO qc VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4), ('e', 5), ('f', 6), ('g', 7), ('h', 8)`)
+	err := writer.Upsert(context.Background(), sqlite.New(), writer.Request{
+		DB: path, Table: "qc", Key: db.Key{"sample": {Raw: "SRR0000001"}}, Values: db.Values{"rate": {Raw: "90"}},
+		Inputs: []writer.Input{{Path: filepath.Join(filepath.Dir(path), "ena/PRJEB0001/SRR0000001_1.fastq.gz")}},
+	}, ignore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit, _ := db.Number(db.Value{Raw: "3.5"})
+
+	sweepReads(t, func(backend db.Backend) (int, error) {
+		result, err := Outliers(context.Background(), backend, OutliersRequest{DB: path, Table: "qc", Field: "rate", Limit: limit, Signals: true}, ignore)
+		return len(result.Outliers) + len(result.Signals), err
+	})
+}

@@ -58,6 +58,15 @@ scribo stale --db study.db --samplesheet again.csv --template nfcore-rnaseq
 scribo diff --db study.db --table fastp_qc --run 1 --run 2 --tolerance after_filtering_q30_rate=0.1%
 ```
 
+## The sample that does not look like the others
+
+`outliers` lists the records whose value is far from the rest of the table, or of their group with `--group-by`. It uses the median, which one bad sample does not move. With `--signal`, the FASTQs behind each one are marked as suspect, and `colligo status` shows it. A mark cannot be taken back, and a good sample can be on the list, so look at the list first.
+
+```sh
+scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate
+scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate --z 7 --signal
+```
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

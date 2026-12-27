@@ -257,6 +257,9 @@ type Backend interface {
 	// sample by the accession.
 	ResolveSample(ctx context.Context, ref string) (string, error)
 
+	// IsPublic is false for a study that does not say that it is public.
+	IsPublic(ctx context.Context) (bool, error)
+
 	// FileAt takes a path relative to the directory of the database, with "/"
 	// as the separator.
 	FileAt(ctx context.Context, path string) (File, bool, error)

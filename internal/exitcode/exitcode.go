@@ -61,6 +61,9 @@ const (
 	CodeInputUnverified    = "input_unverified"
 	CodeSheetIncomplete    = "sheet_incomplete"
 	CodeRunUnchanged       = "run_unchanged"
+	CodeNotEvaluated       = "not_evaluated"
+	CodeOutlierUnmarked    = "outlier_unmarked"
+	CodeRestrictedStudy    = "restricted_study"
 )
 
 type Error struct {

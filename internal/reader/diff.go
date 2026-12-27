@@ -108,9 +108,13 @@ func measure(older, newer *big.Rat) (difference, percent db.Value) {
 		return numberValue(change), db.Value{IsNull: true}
 	}
 	share := new(big.Rat).Quo(change, new(big.Rat).Abs(older))
-	hundredths, _ := share.Mul(share, big.NewRat(100, 1)).Float64()
-	rounded, _ := new(big.Rat).SetString(strconv.FormatFloat(hundredths, 'g', 4, 64))
-	return numberValue(change), numberValue(rounded)
+	return numberValue(change), fourDigits(share.Mul(share, big.NewRat(100, 1)))
+}
+
+func fourDigits(number *big.Rat) db.Value {
+	nearest, _ := number.Float64()
+	rounded, _ := new(big.Rat).SetString(strconv.FormatFloat(nearest, 'g', 4, 64))
+	return numberValue(rounded)
 }
 
 func numberValue(number *big.Rat) db.Value {

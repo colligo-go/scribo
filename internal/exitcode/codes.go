@@ -31,6 +31,7 @@ var Codes = []CodeInfo{
 	{CodeNoUniqueKey, Database, "the table has no unique key to name its records"},
 	{CodeUntypedComparison, Database, "a numeric comparison against a column without a type"},
 	{CodeColligoRequired, Database, "the command needs Colligo's tables in the database"},
+	{CodeRestrictedStudy, Database, "refused because the study is not recorded as public"},
 	{CodeContractMismatch, Database, "a contract table differs from CONTRACT.md"},
 	{CodeKeyNotFound, Data, "no record has this key"},
 	{CodeKeyAlreadyExists, Data, "the record already exists and --insert-only was given"},
@@ -66,4 +67,6 @@ var Codes = []CodeInfo{
 	{CodeInputUnverified, WarningStatus, "an input is not under Colligo's custody; its root was computed from the bytes"},
 	{CodeSheetIncomplete, WarningStatus, "a sample to run again, or a file of one, could not go into the samplesheet"},
 	{CodeRunUnchanged, WarningStatus, "a run to compare changed nothing in this table"},
+	{CodeNotEvaluated, WarningStatus, "values or groups were left out of the search for outliers"},
+	{CodeOutlierUnmarked, WarningStatus, "an outlier has no input that --signal can mark"},
 }

@@ -29,6 +29,14 @@ func requireSameFiles(t *testing.T, dir string, before map[string]string) {
 	}
 }
 
+func studyToRead(t *testing.T) string {
+	t.Helper()
+	path := threeWrites(t)
+	mustExec(t, path, starTable)
+	mustExec(t, path, nearNinety+", ('S10','liver',5)")
+	return path
+}
+
 func readings(t *testing.T, path string) map[string]result {
 	t.Helper()
 	readings := map[string]result{
@@ -37,6 +45,7 @@ func readings(t *testing.T, path string) map[string]result {
 		"log":          logS1(t, path, "--with-runs"),
 		"log --at run": logS1(t, path, "--at", "run:2"),
 		"diff":         runScribo(t, "diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "3"),
+		"outliers":     outliers(t, path),
 	}
 	for name, got := range readings {
 		if got.ExitCode != 0 || got.Stderr != "" || got.Stdout == "" {
@@ -51,7 +60,7 @@ func TestArchivedStudyIsReadAsBefore(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to a read-only file")
 	}
-	path := threeWrites(t)
+	path := studyToRead(t)
 	dir := filepath.Dir(path)
 	want := readings(t, path)
 	before := filesIn(t, dir)
@@ -72,7 +81,7 @@ func TestArchivedStudyIsReadAsBefore(t *testing.T) {
 
 func TestReadingLeavesADatabaseInDeleteModeAsItIs(t *testing.T) {
 	t.Parallel()
-	path := threeWrites(t)
+	path := studyToRead(t)
 	mustExec(t, path, "PRAGMA journal_mode = delete")
 	before := filesIn(t, filepath.Dir(path))
 

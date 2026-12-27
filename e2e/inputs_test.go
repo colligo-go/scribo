@@ -118,11 +118,12 @@ func TestEveryCommandRefusesAMissingDatabaseWithoutCreatingIt(t *testing.T) {
 		"upsert": {"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1", "note=x"},
 		"dry-run": {"upsert", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1", "note=x",
 			"--dry-run"},
-		"query":  {"query", "--db", path, "--table", "rnaseq_qc"},
-		"export": {"export", "--db", path, "--table", "rnaseq_qc"},
-		"log":    {"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1"},
-		"diff":   {"diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "2"},
-		"ingest": {"ingest", "multiqc", "--db", path, "--table", "qc", multiqcFixture},
+		"query":    {"query", "--db", path, "--table", "rnaseq_qc"},
+		"export":   {"export", "--db", path, "--table", "rnaseq_qc"},
+		"log":      {"log", "--db", path, "--table", "rnaseq_qc", "--key", "sample=S1", "--key", "replicate=1"},
+		"diff":     {"diff", "--db", path, "--table", "rnaseq_qc", "--run", "1", "--run", "2"},
+		"outliers": {"outliers", "--db", path, "--table", "rnaseq_qc", "--field", "Alignment_Rate", "--signal"},
+		"ingest":   {"ingest", "multiqc", "--db", path, "--table", "qc", multiqcFixture},
 	}
 	for name, args := range commands {
 		got := runScribo(t, args...)

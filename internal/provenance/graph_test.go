@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,5 +141,27 @@ func TestAFindingAboutTheWholeRecordNamesNoField(t *testing.T) {
 	findings := graph.Findings(Record{Table: "t", Key: keyOf("a")})
 	if len(findings) != 1 || len(findings[0].Fields) != 0 {
 		t.Errorf("findings = %+v, want one with no field", findings)
+	}
+}
+
+func TestFilesOfAreTheOnesBehindOneField(t *testing.T) {
+	graph, err := LoadGraph(context.Background(), ledger{edges: []db.InputEdge{
+		onFile("star", "rate", "one"), onFile("star", "reads", "of another field"), onFile("star", "", "of the whole record"),
+		onResult("star", "rate", "trimmed", 5), onResult("star", "rate", "changed", 1),
+		onFile("trimmed", "kept", "two"), onFile("trimmed", "cut", "one"), onResult("trimmed", "kept", "raw", 5),
+		onResult("raw", "x", "trimmed", 5),
+		onFile("changed", "x", "before it changed"),
+	}, latest: map[string]int64{keyOf("changed"): 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := graph.FilesOf(Record{Table: "t", Key: keyOf("star")}, "rate")
+
+	if want := []string{"one", "of the whole record", "two"}; !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+	if got := graph.FilesOf(Record{Table: "t", Key: keyOf("nobody")}, "rate"); len(got) != 0 {
+		t.Errorf("files of a record without inputs = %q", got)
 	}
 }

@@ -272,13 +272,14 @@ func TestTableNameInAnotherCaseIsRefusedByEveryCommand(t *testing.T) {
 	key := []string{"--key", "sample=S1", "--key", "replicate=1"}
 
 	for name, args := range map[string][]string{
-		"upsert":  append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x"}, key...),
-		"dry-run": append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x", "--dry-run"}, key...),
-		"log":     append([]string{"log", "--db", path, "--table", "RNASEQ_QC"}, key...),
-		"query":   {"query", "--db", path, "--table", "RNASEQ_QC"},
-		"export":  {"export", "--db", path, "--table", "RNASEQ_QC"},
-		"diff":    {"diff", "--db", path, "--table", "RNASEQ_QC", "--run", "1", "--run", "2"},
-		"ingest":  {"ingest", "multiqc", "--db", path, "--table", "RNASEQ_QC", multiqcFixture},
+		"upsert":   append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x"}, key...),
+		"dry-run":  append([]string{"upsert", "--db", path, "--table", "RNASEQ_QC", "note=x", "--dry-run"}, key...),
+		"log":      append([]string{"log", "--db", path, "--table", "RNASEQ_QC"}, key...),
+		"query":    {"query", "--db", path, "--table", "RNASEQ_QC"},
+		"export":   {"export", "--db", path, "--table", "RNASEQ_QC"},
+		"diff":     {"diff", "--db", path, "--table", "RNASEQ_QC", "--run", "1", "--run", "2"},
+		"outliers": {"outliers", "--db", path, "--table", "RNASEQ_QC", "--field", "Alignment_Rate"},
+		"ingest":   {"ingest", "multiqc", "--db", path, "--table", "RNASEQ_QC", multiqcFixture},
 	} {
 		got := runScribo(t, args...)
 		if got.ExitCode != 2 || !strings.Contains(got.Stderr, "ERROR [table_not_found]") || !strings.Contains(got.Stderr, `→ did you mean "rnaseq_qc"?`) {

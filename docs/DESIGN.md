@@ -126,7 +126,9 @@ It is the "semantic diff" that Colligo recorded as the idea of highest scientifi
 
 Colligo does not align reads, by decision. But the pipeline does, and Scribo stores the result. A sample with an alignment rate of 5% among samples with 90% suggests a swapped organism or a wrong file.
 
-`scribo outliers --field F` uses a robust z-score — median and MAD per field, because mean and standard deviation are dragged by the outlier itself — and records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
+`scribo outliers --field F` uses a robust z-score — median and MAD per field, because mean and standard deviation are dragged by the outlier itself — and with `--signal` records a `suspect` signal in `input_signals` for the sample's inputs when `|z|` passes the limit. Colligo consumes the signal in custody. It solves "declared × observed organism" without Colligo crossing the boundary of the analysis.
+
+The mark is asked for and never automatic, since it cannot be taken back and about one group of good samples in ten has a value beyond the usual limit of 3.5. The value decides nothing alone: whoever runs the command looks at the list first, or gives a limit far beyond doubt.
 
 ### Identity confirmed by genotype
 

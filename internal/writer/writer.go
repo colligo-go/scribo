@@ -206,26 +206,30 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 	writeErr := exitcode.Interrupted(ctx, write(ctx, backend, batch, p, runID, &checked, warn))
 	endCtx, cancel := endContext(ctx)
 	defer cancel()
+	if checked.refused {
+		recordSignals(endCtx, backend, batch.Table, runID, checked, warn)
+	}
+	endRun(endCtx, backend, runID, writeErr, "the data and its history are written", warn)
+	return writeErr
+}
+
+func endRun(ctx context.Context, backend db.Backend, runID int64, writeErr error, written string, warn func(exitcode.Warning)) {
 	if writeErr != nil {
-		if checked.refused {
-			recordSignals(endCtx, backend, batch.Table, runID, checked, warn)
-		}
-		if endErr := backend.EndRun(endCtx, runID, statusOf(writeErr)); endErr != nil {
+		if endErr := backend.EndRun(ctx, runID, statusOf(writeErr)); endErr != nil {
 			warn(exitcode.Warning{
 				Code:    exitcode.CodeInternal,
 				Message: fmt.Sprintf("could not close run %d in tool_runs: %v", runID, endErr),
 			})
 		}
-		return writeErr
+		return
 	}
-	if endErr := backend.EndRun(endCtx, runID, exitcode.OK); endErr != nil {
+	if endErr := backend.EndRun(ctx, runID, exitcode.OK); endErr != nil {
 		warn(exitcode.Warning{
 			Code:    exitcode.CodeInternal,
 			Message: fmt.Sprintf("the write was committed, but run %d could not be closed in tool_runs: %v", runID, endErr),
-			Context: "the data and its history are written; the run stays with ended_at NULL",
+			Context: written + "; the run stays with ended_at NULL",
 		})
 	}
-	return nil
 }
 
 func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) ([]Change, error) {

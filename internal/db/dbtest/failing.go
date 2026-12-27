@@ -118,6 +118,13 @@ func (f *Failing) FastqReads(ctx context.Context, roots []string) (map[string]db
 	return f.Backend.FastqReads(ctx, roots)
 }
 
+func (f *Failing) IsPublic(ctx context.Context) (bool, error) {
+	if err := f.fail("IsPublic"); err != nil {
+		return false, err
+	}
+	return f.Backend.IsPublic(ctx)
+}
+
 func (f *Failing) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error) {
 	if err := f.fail("InvalidatedFiles"); err != nil {
 		return nil, err

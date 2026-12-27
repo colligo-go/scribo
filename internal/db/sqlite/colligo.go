@@ -79,6 +79,23 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 	return accession, translate(err)
 }
 
+func (b *Backend) IsPublic(ctx context.Context) (bool, error) {
+	if err := b.guard(); err != nil {
+		return false, err
+	}
+	present, err := b.colligoPresent(ctx)
+	if err != nil {
+		return false, translate(err)
+	}
+	if !present {
+		return false, colligoRequired("there is no input to mark", "")
+	}
+	var public bool
+	err = b.read.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM study_meta WHERE key = 'classification' AND CAST(value AS TEXT) = 'public')").Scan(&public)
+	return public, translate(err)
+}
+
 func colligoRequired(what, context string) error {
 	return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
 		what+": the database has no Colligo study (tables samples, files and facts)", context)
