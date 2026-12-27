@@ -17,16 +17,34 @@ type OpenOptions struct {
 	ReadOnly bool
 }
 
-// RunMeta holds the shape of the command, never the value of an argument.
 type RunMeta struct {
 	ToolVersion string
 	GitSHA      string
 	GoVersion   string
-	ArgvShape   string
+	ArgvShape   CommandShape
 	Step        string
 	Host        string
 	ConfigHash  string
 }
+
+// CommandShape never holds the value of an argument. Declares has the words
+// below, each for what the run said of every value it wrote: one that repeats
+// the inputs or the version that were there leaves no other trace of it.
+type CommandShape struct {
+	Command  string   `json:"command"`
+	Flags    []string `json:"flags"`
+	Args     int      `json:"args"`
+	Declares []string `json:"declares,omitempty"`
+}
+
+const (
+	DeclaresInputs  = "inputs"
+	DeclaresVersion = VersionColumn
+)
+
+// VersionColumn is the column of a data table with the version of the tool
+// that made the values of the record, all of them.
+const VersionColumn = "tool_version"
 
 type HistoryRow struct {
 	ID        int64
@@ -42,6 +60,7 @@ type RunInfo struct {
 	ToolVersion string
 	Step        string
 	ExitCode    sql.NullInt64
+	Declares    []string
 }
 
 type WriteMode int

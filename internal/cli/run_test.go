@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"reflect"
 	"runtime"
 	"testing"
+
+	"github.com/colligo-go/scribo/internal/db"
 )
 
 func TestArgvShape(t *testing.T) {
@@ -11,19 +14,18 @@ func TestArgvShape(t *testing.T) {
 		path       string
 		flags      []string
 		positional int
-		want       string
+		want       db.CommandShape
 	}{
-		{"flags are sorted", "scribo upsert", []string{"table", "db", "null"}, 2, `{"command":"scribo upsert","flags":["db","null","table"],"args":2}`},
-		{"repeated flags appear once", "scribo upsert", []string{"null", "db", "null", "null"}, 0, `{"command":"scribo upsert","flags":["db","null"],"args":0}`},
-		{"zero flags", "scribo log", nil, 1, `{"command":"scribo log","flags":[],"args":1}`},
-		{"empty flag list", "scribo log", []string{}, 1, `{"command":"scribo log","flags":[],"args":1}`},
-		{"zero args", "scribo", []string{"help"}, 0, `{"command":"scribo","flags":["help"],"args":0}`},
-		{"html is not escaped", "scribo x", []string{"a<b&c"}, 0, `{"command":"scribo x","flags":["a<b&c"],"args":0}`},
+		{"flags are sorted", "scribo upsert", []string{"table", "db", "null"}, 2, db.CommandShape{Command: "scribo upsert", Flags: []string{"db", "null", "table"}, Args: 2}},
+		{"repeated flags appear once", "scribo upsert", []string{"null", "db", "null", "null"}, 0, db.CommandShape{Command: "scribo upsert", Flags: []string{"db", "null"}}},
+		{"zero flags", "scribo log", nil, 1, db.CommandShape{Command: "scribo log", Flags: []string{}, Args: 1}},
+		{"empty flag list", "scribo log", []string{}, 1, db.CommandShape{Command: "scribo log", Flags: []string{}, Args: 1}},
+		{"zero args", "scribo", []string{"help"}, 0, db.CommandShape{Command: "scribo", Flags: []string{"help"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shapeOf(tt.path, tt.flags, tt.positional); got != tt.want {
-				t.Errorf("got %s, want %s", got, tt.want)
+			if got := shapeOf(tt.path, tt.flags, tt.positional); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %#v, want %#v", got, tt.want)
 			}
 		})
 	}
@@ -38,7 +40,7 @@ func TestArgvShapeDoesNotReorderTheCallersSlice(t *testing.T) {
 }
 
 func TestMeta(t *testing.T) {
-	meta := runMeta(`{"command":"scribo x","flags":[],"args":0}`, "align")
+	meta := runMeta(db.CommandShape{Command: "scribo x"}, "align")
 
 	if meta.GoVersion != runtime.Version() {
 		t.Errorf("GoVersion = %q, want %q", meta.GoVersion, runtime.Version())
@@ -49,7 +51,7 @@ func TestMeta(t *testing.T) {
 	if meta.ToolVersion == "" {
 		t.Error("ToolVersion is empty")
 	}
-	if meta.Step != "align" || meta.ArgvShape == "" {
+	if meta.Step != "align" || meta.ArgvShape.Command != "scribo x" {
 		t.Errorf("Step or ArgvShape not carried over: %+v", meta)
 	}
 }

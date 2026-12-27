@@ -1,27 +1,18 @@
 package cli
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
 )
 
 const unknown = "unknown"
 
-type commandShape struct {
-	Command string   `json:"command"`
-	Flags   []string `json:"flags"`
-	Args    int      `json:"args"`
-}
-
-func runMeta(argvShape, step string) db.RunMeta {
+func runMeta(shape db.CommandShape, step string) db.RunMeta {
 	host, err := os.Hostname()
 	if err != nil {
 		host = ""
@@ -31,7 +22,7 @@ func runMeta(argvShape, step string) db.RunMeta {
 		ToolVersion: toolVersion,
 		GitSHA:      gitSHA,
 		GoVersion:   runtime.Version(),
-		ArgvShape:   argvShape,
+		ArgvShape:   shape,
 		Step:        step,
 		Host:        host,
 	}
@@ -70,17 +61,12 @@ func buildDetails() (toolVersion, gitSHA string) {
 	return toolVersion, gitSHA
 }
 
-func shapeOf(commandPath string, flagNames []string, positional int) string {
+func shapeOf(commandPath string, flagNames []string, positional int) db.CommandShape {
 	flags := slices.Clone(flagNames)
 	slices.Sort(flags)
 	flags = slices.Compact(flags)
 	if flags == nil {
 		flags = []string{}
 	}
-
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	encoder.Encode(commandShape{Command: commandPath, Flags: flags, Args: positional})
-	return strings.TrimSuffix(buffer.String(), "\n")
+	return db.CommandShape{Command: commandPath, Flags: flags, Args: positional}
 }

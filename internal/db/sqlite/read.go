@@ -92,7 +92,7 @@ func (b *Backend) Runs(ctx context.Context, ids []int64) (map[int64]db.RunInfo, 
 		args[i] = id
 	}
 	rows, err := b.read.QueryContext(ctx,
-		fmt.Sprintf(`SELECT id, tool_version, ifnull(step, ''), exit_code FROM tool_runs WHERE id IN (%s)`, placeholders), args...)
+		fmt.Sprintf(`SELECT id, tool_version, ifnull(step, ''), exit_code, argv_shape FROM tool_runs WHERE id IN (%s)`, placeholders), args...)
 	if err != nil {
 		return nil, translate(err)
 	}
@@ -100,9 +100,11 @@ func (b *Backend) Runs(ctx context.Context, ids []int64) (map[int64]db.RunInfo, 
 	for rows.Next() {
 		var id int64
 		var info db.RunInfo
-		if err := rows.Scan(&id, &info.ToolVersion, &info.Step, &info.ExitCode); err != nil {
+		var shape string
+		if err := rows.Scan(&id, &info.ToolVersion, &info.Step, &info.ExitCode, &shape); err != nil {
 			return nil, translate(err)
 		}
+		info.Declares = declaredIn(shape)
 		runs[id] = info
 	}
 	return runs, translate(rows.Err())

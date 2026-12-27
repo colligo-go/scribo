@@ -167,7 +167,7 @@ func ingestRecords(table multiqc.Table, withVersion bool) []writer.Record {
 		}
 		if withVersion {
 			version := table.Versions[sample]
-			values[schema.VersionColumn] = db.Value{Raw: version, IsNull: version == ""}
+			values[db.VersionColumn] = db.Value{Raw: version, IsNull: version == ""}
 		}
 		records[i] = writer.Record{
 			Key:    db.Key{schema.SampleColumn: db.Value{Raw: sample}},

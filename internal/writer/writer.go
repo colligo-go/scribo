@@ -196,6 +196,7 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 	}
 
 	meta := batch.Run
+	meta.ArgvShape.Declares = declares(p.records)
 	meta.ConfigHash = p.rules.hash
 	runID, err := backend.BeginRun(ctx, meta)
 	if err != nil {

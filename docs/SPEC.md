@@ -181,10 +181,17 @@ type RunMeta struct {
     ToolVersion string
     GitSHA      string
     GoVersion   string
-    ArgvShape   string
+    ArgvShape   CommandShape
     Step        string
     Host        string
     ConfigHash  string
+}
+
+type CommandShape struct {
+    Command  string
+    Flags    []string
+    Args     int
+    Declares []string
 }
 
 type InputKind string
@@ -259,6 +266,7 @@ type RunInfo struct {
     ToolVersion string
     Step        string
     ExitCode    sql.NullInt64
+    Declares    []string
 }
 
 type Row  map[string]Value
@@ -384,6 +392,8 @@ Validation outside the transaction. State and write inside.
 Error from 11 on → Rollback, message on stderr, appropriate exit code, `EndRun` with the code.
 
 An `EndRun` that fails never changes the exit code: after a failed write it is a warning beside the error, and after the `Commit` of step 17 it is a warning and the command exits 0, since the data and its history are written. The run then stays with `ended_at` NULL.
+
+`argv_shape` (step 10) is a JSON object with the shape of the command and no value of it: `{"command":"scribo upsert","flags":["db","input","key","table"],"args":1,"declares":["inputs"]}`. `flags` has the names of the flags given, sorted, and `args` the number of positional arguments. `declares` is there when the run said something of **every** value it writes: `inputs` when each one has an `--input`, `tool_version` when each record has one, even NULL. A run that repeats the inputs or the version that were already there leaves no other trace of having said them, because neither is stored twice (`CONTRACT.md` §3): without `declares`, `diff` (§10) could not tell a value whose origin is the same as before from one whose origin nobody declared.
 
 An error before 10 writes nothing. An error from 11 on leaves the data table, its history, `result_inputs` and `input_signals` as they were, and exactly one new `tool_runs` row with a non-zero `exit_code`: the failed run is recorded, its effects are not. The one exception is the `suspect` signal of a violated invariant (§8), stored on purpose in a transaction of its own.
 

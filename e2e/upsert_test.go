@@ -521,11 +521,19 @@ func TestUpsertLeaksNothingFromItsArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	handle.Close()
+	bam := filepath.Join(dir, "S1.bam")
+	if err := os.WriteFile(bam, []byte("reads"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	got := runScribo(t, "upsert", "--db", path, "--table", "rnaseq_qc",
+	got := runScribo(t, "upsert", "--db", path, "--table", "rnaseq_qc", "--input", bam,
 		"--key", "sample="+sentinel, "--key", "replicate=1", "note="+sentinel)
 
-	requireSuccess(t, got)
+	requireWarnings(t, got, "input_unverified")
+	if got, want := scalar(t, path, "SELECT argv_shape FROM tool_runs"),
+		`{"command":"scribo upsert","flags":["db","input","key","table"],"args":1,"declares":["inputs"]}`; got != want {
+		t.Errorf("argv_shape = %s, want %s", got, want)
+	}
 	recorded := scalar(t, path, `SELECT argv_shape || tool_version || git_sha || go_version || ifnull(host, '') || ifnull(step, '') FROM tool_runs`)
 	if strings.Contains(recorded, sentinel) {
 		t.Errorf("tool_runs leaks the sentinel: %s", recorded)

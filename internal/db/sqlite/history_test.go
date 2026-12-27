@@ -81,7 +81,7 @@ func TestTableNameWithQuoteCharacter(t *testing.T) {
 	if err := backend.EnsureHistoryTable(ctx, table); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestAppendHistoryRows(t *testing.T) {
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func historyFixture(t *testing.T) (*Backend, int64) {
 	if err := backend.EnsureHistoryTable(ctx, "rnaseq_qc"); err != nil {
 		t.Fatal(err)
 	}
-	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go", ArgvShape: "{}"})
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "v", GitSHA: "g", GoVersion: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -195,6 +195,27 @@ func declaredInputs(ctx context.Context, tx db.Tx, record recordPlan) (map[strin
 	return declared, nil
 }
 
+func declares(records []recordPlan) []string {
+	inputs, version := true, true
+	for _, record := range records {
+		_, versioned := record.Values[db.VersionColumn]
+		version = version && versioned
+		for field := range record.Values {
+			inputs = inputs && slices.ContainsFunc(record.inputs, func(input inputPlan) bool {
+				return input.field == "" || input.field == field
+			})
+		}
+	}
+	var words []string
+	if inputs {
+		words = append(words, db.DeclaresInputs)
+	}
+	if version {
+		words = append(words, db.DeclaresVersion)
+	}
+	return words
+}
+
 func sameInputs(declared, current []db.Input) bool {
 	if len(declared) != len(current) {
 		return false
