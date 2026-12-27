@@ -109,8 +109,11 @@ func TestColligoColumnsAreOnesColligoCreates(t *testing.T) {
 
 func TestFileAt(t *testing.T) {
 	ctx := context.Background()
-	const mate = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
-	backend := colligoBackend(t)
+	const (
+		mate       = "ena/PRJEB0001/SRR0000001_1.fastq.gz"
+		verifiedAt = "2026-01-02T15:04:05.123456789Z"
+	)
+	backend := colligoBackend(t, "UPDATE files SET verified_mtime = '"+verifiedAt+"'")
 
 	file, found, err := backend.FileAt(ctx, mate)
 	if err != nil || !found {
@@ -121,7 +124,7 @@ func TestFileAt(t *testing.T) {
 	}
 	file.Verified.Inode = 0
 	want := db.File{Root: "3709d7e9a7a83f42b63fa8e8c778f0a5979e68f9cf1aabb6176900d5d1d98e11", Path: mate, Status: "done"}
-	baseline := db.Baseline{Size: 221, ModTime: "2026-12-23T20:45:51.498826875Z"}
+	baseline := db.Baseline{Size: 221, ModTime: verifiedAt}
 	if *file.Verified != baseline {
 		t.Errorf("baseline = %+v, want %+v", *file.Verified, baseline)
 	}
@@ -156,7 +159,7 @@ func TestFastqReads(t *testing.T) {
 	ctx := context.Background()
 	backend := colligoBackend(t,
 		fact(mate, "fastq-4", `{"records":1,"bases":2}`, "2020-01-01T00:00:00.000Z"),
-		fact(mate, "fastq-6", `{"records":41,"bases":2050}`, "2030-01-01T00:00:00.000Z"),
+		fact(mate, "fastq-99", `{"records":41,"bases":2050}`, "2030-01-01T00:00:00.000Z"),
 		fact(mate, "bam-1", `{"records":7,"bases":7}`, "2031-01-01T00:00:00.000Z"),
 		fact("bam", "bam-1", `{"records":7,"bases":7}`, "2031-01-01T00:00:00.000Z"),
 		fact("gone", "fastq-5", `{"records":9,"bases":90}`, "2026-01-01T00:00:00.000Z"),
@@ -241,9 +244,10 @@ func TestInvalidatedFiles(t *testing.T) {
 	withdrawn := func(value string) string {
 		return "UPDATE samples SET source_status = " + value + " WHERE accession = 'SRR0000002'"
 	}
-	signal := func(root, kind string) string {
-		return "INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (1, '" + root + "', '" + kind + "', 'somalier', '{}', '')"
+	saidBy := func(source, root, kind string) string {
+		return "INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (1, '" + root + "', '" + kind + "', '" + source + "', '{}', '')"
 	}
+	signal := func(root, kind string) string { return saidBy("somalier", root, kind) }
 	tests := []struct {
 		name       string
 		statements []string
@@ -259,6 +263,15 @@ func TestInvalidatedFiles(t *testing.T) {
 		{"public in capitals", []string{withdrawn("'PUBLIC'")}, nil},
 		{"a source that gives no status", []string{withdrawn("NULL")}, nil},
 		{"a signal", []string{signal(root2, "identity_mismatch"), signal(root2, "identity_mismatch"), signal(root3, "suspect"), signal(root3, "identity_confirmed")},
+			[]db.InvalidFile{because(second, "identity_mismatch")}},
+		{"a mismatch taken back", []string{signal(root2, "identity_mismatch"), signal(root2, "identity_confirmed")}, nil},
+		{"a mismatch after a confirmation", []string{signal(root2, "identity_confirmed"), signal(root2, "identity_mismatch")}, []db.InvalidFile{because(second, "identity_mismatch")}},
+		{"a mismatch before a mark that is not of identity", []string{signal(root2, "identity_mismatch"), signal(root2, "suspect")}, []db.InvalidFile{because(second, "identity_mismatch")}},
+		{"a mismatch that another tool does not see", []string{signal(root2, "identity_mismatch"), saidBy("ngscheckmate", root2, "identity_confirmed")},
+			[]db.InvalidFile{because(second, "identity_mismatch")}},
+		{"two tools, one taken back", []string{signal(root2, "identity_mismatch"), saidBy("ngscheckmate", root2, "identity_mismatch"), signal(root2, "identity_confirmed")},
+			[]db.InvalidFile{because(second, "identity_mismatch")}},
+		{"a mismatch of another content taken back", []string{signal(root2, "identity_mismatch"), signal(root3, "identity_mismatch"), signal(root3, "identity_confirmed")},
 			[]db.InvalidFile{because(second, "identity_mismatch")}},
 		{"a signal about a file Colligo does not have", []string{signal("bam", "identity_mismatch")}, []db.InvalidFile{{Root: "bam", Reason: "identity_mismatch"}}},
 		{"every reason, the state of the file first", []string{signal(root2, "identity_mismatch"), withdrawn("'dead'"), status("invalid")},

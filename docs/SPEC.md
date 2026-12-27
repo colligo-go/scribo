@@ -530,7 +530,7 @@ Nodes and edges per `CONTRACT.md` §6. `provenance/graph.go` builds the graph in
 
 A result changed after it was used when its history has a row later than the one in the edge. It also changed when the record is gone, or is not what its history says by the comparison of §6: someone changed it outside Scribo, and the `reconciled` row that says so comes only with the next write of that record. `stale` does not wait for that write, and stores nothing. What has no history cannot be compared: of a record that Scribo never wrote, only the removal is seen.
 
-The reasons are `file_stale`, `file_invalid` and `file_superseded` (the status Colligo gave the file), `identity_mismatch`, `sample_withdrawn` and `result_changed`. When more than one invalidates the same file, the first in this order is the one shown.
+The reasons are `file_stale`, `file_invalid` and `file_superseded` (the status Colligo gave the file), `identity_mismatch` (the last word of any tool on the identity, `CONTRACT.md` §4), `sample_withdrawn` and `result_changed`. When more than one invalidates the same file, the first in this order is the one shown.
 
 ### `stale`
 

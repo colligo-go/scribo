@@ -178,7 +178,8 @@ const invalidatedBySignal = `
 UNION
 SELECT 2, input_root, 'identity_mismatch', ifnull(path, ''), ifnull(samples.accession, '')
 	FROM input_signals LEFT JOIN files ON files.blake3_root = input_root LEFT JOIN samples ON samples.id = files.sample_id
-	WHERE signal = 'identity_mismatch'`
+	WHERE signal = 'identity_mismatch' AND input_signals.id IN (
+		SELECT max(id) FROM input_signals WHERE signal <> 'suspect' GROUP BY input_root, source)`
 
 func (b *Backend) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error) {
 	if err := b.guard(); err != nil {

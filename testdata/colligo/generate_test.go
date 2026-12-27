@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/colligo-go/colligo/custody"
+	"github.com/colligo-go/colligo/internal/custody"
 	"github.com/colligo-go/colligo/internal/enafake"
-	"github.com/colligo-go/colligo/store"
+	"github.com/colligo-go/colligo/internal/store"
 )
 
 func TestScriboFixture(t *testing.T) {
