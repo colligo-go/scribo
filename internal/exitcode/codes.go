@@ -67,6 +67,7 @@ var Codes = []CodeInfo{
 	{CodeInputUnverified, WarningStatus, "an input is not under Colligo's custody; its root was computed from the bytes"},
 	{CodeSheetIncomplete, WarningStatus, "a sample to run again, or a file of one, could not go into the samplesheet"},
 	{CodeRunUnchanged, WarningStatus, "a run to compare changed nothing in this table"},
-	{CodeNotEvaluated, WarningStatus, "values or groups were left out of the search for outliers"},
+	{CodeNotEvaluated, WarningStatus, "values, groups or pairs of samples were not evaluated"},
 	{CodeOutlierUnmarked, WarningStatus, "an outlier has no input that --signal can mark"},
+	{CodeIdentityMismatch, WarningStatus, "two samples are not what is declared of them; the inputs of both were marked"},
 }

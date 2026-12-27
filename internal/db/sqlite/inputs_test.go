@@ -245,6 +245,69 @@ func TestRecordSignals(t *testing.T) {
 	}
 }
 
+func TestLastIdentityIsTheLastWordOfOneToolOnOneContent(t *testing.T) {
+	ctx := context.Background()
+	backend := newQCBackend(t, qcDDL)
+	if err := backend.EnsureContractTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runID, err := backend.BeginRun(ctx, db.RunMeta{ToolVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	word := func(root, signal, source, detail string) db.Signal {
+		return db.Signal{Root: root, Signal: signal, Source: source, Detail: detail}
+	}
+	first := []db.Signal{
+		word("a", db.SignalIdentityMismatch, "somalier", "first"), word("a", db.SignalIdentityConfirmed, "somalier", "second"),
+		word("a", db.SignalSuspect, "somalier", "not of identity"), word("a", db.SignalIdentityMismatch, "ngscheckmate", "of another tool"),
+		word("b", db.SignalIdentityMismatch, "somalier", "of another content"), word("c", db.SignalSuspect, "somalier", "not of identity"),
+	}
+	at := time.Date(2026, 1, 2, 15, 4, 5, 6_000_000, time.UTC)
+	written := func(signals []db.Signal, end func(db.Tx) error) {
+		t.Helper()
+		tx, err := backend.BeginTx(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := tx.AppendSignals(ctx, signals, runID, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := end(tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written(first, db.Tx.Commit)
+	written([]db.Signal{word("a", db.SignalIdentityMismatch, "somalier", "rolled back")}, db.Tx.Rollback)
+
+	tx, err := backend.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, want := range []db.Signal{first[1], first[3], first[4]} {
+		if got, found, err := tx.LastIdentity(ctx, want.Root, want.Source); err != nil || !found || got != want {
+			t.Errorf("LastIdentity(%s, %s) = %+v, %v, %v, want %+v", want.Root, want.Source, got, found, err, want)
+		}
+	}
+	for _, none := range [][2]string{{"c", "somalier"}, {"b", "ngscheckmate"}, {"a", "a tool"}} {
+		if got, found, err := tx.LastIdentity(ctx, none[0], none[1]); err != nil || found || got != (db.Signal{}) {
+			t.Errorf("LastIdentity(%s) = %+v, %v, %v, want none", none, got, found, err)
+		}
+	}
+	if err := tx.AppendSignals(ctx, []db.Signal{{Signal: "unknown"}}, runID, at); err == nil {
+		t.Error("a signal outside the contract was stored")
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	if err := backend.db.QueryRow("SELECT count(*) FROM input_signals WHERE run_id = ? AND created_at = '2026-01-02T15:04:05.006Z'", runID).Scan(&stored); err != nil || stored != len(first) {
+		t.Errorf("%d signals of the run at the moment given, %v, want %d", stored, err, len(first))
+	}
+}
+
 func TestEdgesAreTheCurrentOnesOfEveryRecord(t *testing.T) {
 	ctx := context.Background()
 	backend := openBackend(t, newDatabaseFile(t), localFS, db.OpenOptions{})

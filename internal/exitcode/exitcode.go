@@ -65,6 +65,7 @@ const (
 	CodeNotEvaluated       = "not_evaluated"
 	CodeOutlierUnmarked    = "outlier_unmarked"
 	CodeRestrictedStudy    = "restricted_study"
+	CodeIdentityMismatch   = "identity_mismatch"
 )
 
 type Error struct {

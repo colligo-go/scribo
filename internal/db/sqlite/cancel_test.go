@@ -119,6 +119,10 @@ func TestEveryTxMethodReturnsTheCancellation(t *testing.T) {
 		},
 		"LastHistoryID": func() error { _, err := tx.LastHistoryID(gone, "rnaseq_qc", recordKey); return err },
 		"KeyInUse":      func() error { _, err := tx.KeyInUse(gone, "rnaseq_qc"); return err },
+		"LastIdentity":  func() error { _, _, err := tx.LastIdentity(gone, "a", "somalier"); return err },
+		"AppendSignals": func() error {
+			return tx.AppendSignals(gone, []db.Signal{{Root: "a", Signal: db.SignalIdentityMismatch}}, 1, time.Now())
+		},
 	}
 	methods := reflect.TypeFor[db.Tx]()
 	for i := range methods.NumMethod() {

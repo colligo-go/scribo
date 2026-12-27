@@ -179,7 +179,11 @@ type Signal struct {
 	Detail string
 }
 
-const SignalSuspect = "suspect"
+const (
+	SignalSuspect           = "suspect"
+	SignalIdentityConfirmed = "identity_confirmed"
+	SignalIdentityMismatch  = "identity_mismatch"
+)
 
 // Tx does not embed Backend, because SQLite has no nested transactions. The
 // current state is read only here: a write that starts from a state read
@@ -204,6 +208,12 @@ type Tx interface {
 	CurrentInputs(ctx context.Context, table, recordKey string) (map[string][]Input, error)
 
 	AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
+
+	// LastIdentity is the last word of the source on the identity of a content,
+	// the one that counts by CONTRACT.md §4, and false when it said none.
+	LastIdentity(ctx context.Context, root, source string) (Signal, bool, error)
+
+	AppendSignals(ctx context.Context, signals []Signal, runID int64, at time.Time) error
 
 	// LastHistoryID is 0 for a record with no history.
 	LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)

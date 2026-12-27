@@ -267,6 +267,20 @@ func (t *failingTx) AppendInputs(ctx context.Context, edges []db.InputEdge, runI
 	return t.Tx.AppendInputs(ctx, edges, runID, at)
 }
 
+func (t *failingTx) LastIdentity(ctx context.Context, root, source string) (db.Signal, bool, error) {
+	if err := t.backend.fail("LastIdentity"); err != nil {
+		return db.Signal{}, false, err
+	}
+	return t.Tx.LastIdentity(ctx, root, source)
+}
+
+func (t *failingTx) AppendSignals(ctx context.Context, signals []db.Signal, runID int64, at time.Time) error {
+	if err := t.backend.fail("AppendSignals"); err != nil {
+		return err
+	}
+	return t.Tx.AppendSignals(ctx, signals, runID, at)
+}
+
 func (t *failingTx) LastHistoryID(ctx context.Context, table, recordKey string) (int64, error) {
 	if err := t.backend.fail("LastHistoryID"); err != nil {
 		return 0, err

@@ -176,3 +176,33 @@ func TestReadmeOutliersRuns(t *testing.T) {
 		t.Errorf("signals = %s, want both FASTQs", got)
 	}
 }
+
+func TestReadmeIdentityRuns(t *testing.T) {
+	t.Parallel()
+	lines := readmeSection(t, "Samples that were swapped")
+	if len(lines) != 3 {
+		t.Fatalf("the section has %d lines, want 3", len(lines))
+	}
+	path := writtenStudy(t, "study.sql")
+	files := map[string]string{
+		"study.db":           path,
+		"individuals.txt":    writeTemp(t, "individuals.txt", oneAndTwo),
+		"somalier.pairs.tsv": somalierPairs(t, "1 2 0.01 9000"),
+		"output_all.txt":     writeTemp(t, "output_all.txt", "SRR0000001.vcf\tunmatched\tSRR0000002.vcf\t0.2\t20\n"),
+	}
+	var got result
+	for i, line := range lines {
+		args := strings.Fields(line)[1:]
+		for i := range args {
+			if file, given := files[args[i]]; given {
+				args[i] = file
+			}
+		}
+		if got = runScribo(t, args...); i < 2 {
+			requireWarnings(t, got, "identity_mismatch")
+		}
+	}
+	requireStale(t, got, 2,
+		`rnaseq_qc	[["sample","SRR0000001"]]	Mapped_Reads,note	identity_mismatch	ena/PRJEB0001/SRR0000001_1.fastq.gz`,
+		`rnaseq_qc	[["sample","SRR0000002"]]	Mapped_Reads,note	identity_mismatch	`+oldFastq)
+}

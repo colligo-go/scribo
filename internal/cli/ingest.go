@@ -37,6 +37,8 @@ func newIngestCommand(options *globalOptions) *cobra.Command {
 		},
 	}
 	command.AddCommand(newIngestMultiQCCommand(options))
+	command.AddCommand(newIngestSomalierCommand(options))
+	command.AddCommand(newIngestNGSCheckMateCommand(options))
 	return command
 }
 

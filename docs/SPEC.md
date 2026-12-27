@@ -17,13 +17,14 @@ scribo/
 ├── internal/
 │   ├── cli/                commands, flags, output formats, and what tool_runs records of a command
 │   ├── writer/             every write: validation, rules, reconciliation, the transaction
-│   ├── reader/             every reading: query, export, log, stale
+│   ├── reader/             every reading: query, export, log, stale, diff, outliers
 │   ├── schema/             a table definition inferred from a file
 │   ├── validate/           tables, columns, keys and values against the schema
 │   ├── history/            record_key, the changes of a field, the state at a date
 │   ├── provenance/         the inputs of a result and the dependency graph
 │   ├── rules/              scribo.rules.toml and its checks
 │   ├── multiqc/            multiqc_data.json
+│   ├── identity/           the files of somalier and NGSCheckMate, against the declared individuals
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
@@ -92,6 +93,8 @@ type Tx interface {
     AppendInputs(ctx context.Context, edges []InputEdge, runID int64, at time.Time) error
     LastHistoryID(ctx context.Context, table, recordKey string) (int64, error)
     KeyInUse(ctx context.Context, table string) ([]string, error)
+    LastIdentity(ctx context.Context, root, source string) (Signal, bool, error)
+    AppendSignals(ctx context.Context, signals []Signal, runID int64, at time.Time) error
     Commit() error
     Rollback() error
 }
@@ -102,6 +105,8 @@ type Tx interface {
 `SelectRows` serves `query`, `export`, `stale` and `outliers`: it reads outside any transaction and never feeds the history. Columns are read as `+"column"`, like `SelectRow`, and rendered as in §7. The predicates are joined by AND; `OpIsNull` and `OpNotNull` are `IS NULL` and `IS NOT NULL`, `OpNe` is `IS NOT ?` (so a NULL is kept: `!=` is the complement of `=`), and a predicate with `AsText` compares `CAST("column" AS TEXT)` with the value as text. Otherwise the value is bound as in `Coerce` (§7). Records are ordered by the columns of the first unique key (§4) and then by `rowid` when the table has one, so the order is the same on every read; `limit` greater than zero adds `LIMIT`.
 
 `HistoryOf`, `RecordExists`, `Runs`, `LastRowOfRun` and the `KeyInUse` of `Backend` serve `log`, and the same `Runs` and `LastRowOfRun`, with `HistoryAt` and `EdgeHistory`, serve `diff`. None of them feeds the history: they read outside any transaction, and on a table without `{table}_history` they return no rows and create nothing. `LastRowOfRun` says when the run wrote no row in the table and gives the last one of the runs before it. `HistoryAt` gives the last row of each field of each record up to an `id`, and `EdgeHistory` every edge of some records, each with the last row its run wrote in the history of the table: the ids of the two tables are different sequences, and that row is what places an edge among the values.
+
+`LastIdentity` and `AppendSignals` serve the imports of identity (§10). Whether a mismatch is taken back depends on the last word of the same tool, so it is read inside the transaction that writes the next one.
 
 `TableExists` compares the name exactly, as the columns are compared. SQLite ignores the case of ASCII letters in a table name, so `RNASEQ_QC` would reach `rnaseq_qc`, but the name also makes the name of the history table and the root of a result in `result_inputs`: one table with two spellings would have two names there. The error suggests the right one (§10). The tables Scribo owns are looked up as SQLite does, without regard to case, so that a `{table}_history` that already exists under another case goes on being the history of its table.
 
@@ -241,7 +246,11 @@ type Reads struct {
     Bases   int64
 }
 
-const SignalSuspect = "suspect"
+const (
+    SignalSuspect           = "suspect"
+    SignalIdentityConfirmed = "identity_confirmed"
+    SignalIdentityMismatch  = "identity_mismatch"
+)
 
 type Signal struct {
     Root   string
@@ -690,8 +699,8 @@ A column is `REAL` when every value is a number, `TEXT` when any value is text (
 
 ```
 scribo ingest multiqc  --db DB --table T multiqc_data.json [--module NAME [--tool-version V]] [--map-sample colligo|as-is]
-scribo ingest somalier --db DB somalier.pairs.tsv [--relatedness-min 0.8] [--relatedness-max 0.1]
-scribo ingest ngscheckmate --db DB output_all.txt
+scribo ingest somalier --db DB --groups GROUPS somalier.pairs.tsv [--relatedness-min 0.8] [--min-sites 400]
+scribo ingest ngscheckmate --db DB --groups GROUPS output_all.txt
 ```
 
 `ingest multiqc FILE` writes the report read as in *Reading a MultiQC report* to an existing table: the General Statistics by default, the per-sample fields of one module with `--module NAME`. One record per sample, keyed `{sample: <MultiQC sample name>}`, verbatim (`--map-sample as-is`, the default): no suffix such as `_R1` or `_trimmed` is stripped by guessing, since a wrong guess merges two samples.
@@ -708,7 +717,30 @@ scribo ingest ngscheckmate --db DB output_all.txt
 
 There is no parser per tool (fastp, cutadapt, FastQC): MultiQC already reads more than a hundred of them, and its JSON is the one format Scribo follows. A tool MultiQC does not read comes in as TSV, through `schema --from` and `upsert --batch`.
 
-`somalier` and `ngscheckmate` compare the observed relatedness with the declared: the same sample or technical replicate declared and relatedness below `--relatedness-min` → `identity_mismatch`; samples declared distinct above the limit → `identity_mismatch` in both; declared and observed coherent → `identity_confirmed`. Signals stored in `input_signals` for the roots of the samples' inputs.
+#### Samples that are not of who they are declared to be
+
+`ingest somalier` and `ingest ngscheckmate` compare what the tool saw of each pair of samples with what `--groups` declares, and store the answer in `input_signals` for the FASTQs that Colligo holds for the two samples. They write to no table, so `--table` is a usage error.
+
+- **What is declared.** `--groups` is required, and is the file that `somalier relate --groups` takes: a line for each individual, with its samples separated by commas. Two lines that share a sample are of one individual, and a sample in no line is an individual of its own, so an empty file says that of every sample. A line may end in a tab and a relatedness: below 0.8 it is of relatives, and is skipped. Nothing in the study says who is whom, and the `.groups.tsv` that somalier writes is what it saw, so there is no default.
+- **What somalier saw** is in its file that ends in `.pairs.tsv`, read by the names of its columns (`sample_a`, `sample_b`, `relatedness`, `n`). Two samples are one individual from a relatedness of `--relatedness-min`. Siblings, and a parent and a child, are near 0.5, so a limit near 0 would call each family a swap.
+- **What NGSCheckMate saw** is in its file that ends in `_all.txt`, which has every pair: `matched` or `unmatched`. It names a sample by its VCF, taken up to `.vcf` and without the `.ngscheckmate` that nf-core/sarek adds.
+- **What is not evaluated.** A pair with fewer than `--min-sites` sites in common, without a relatedness (`nan`, from older versions), or with a mean depth of 0.5 or less in NGSCheckMate. Without data the tools give 0, which would look like a swap. The 400 comes from [Pedersen et al. 2020](https://doi.org/10.1186/s13073-020-00761-2): with 400 sites and a cut at 0.5, somalier separated every one of 209,628 pairs.
+
+Each name is resolved as `--sample` is, and each FASTQ to its root as in §9, `input_unverified` included. What the file says of a sample is about its FASTQs, so one newer than the file is `stale_results` (exit 3), and a sample to be marked that has none is `input_not_found` (exit 4). A file that compares a sample with itself, has a pair twice, or lacks a pair of `--groups` whose two samples it has is `invalid_format` (exit 4). Any error stores nothing.
+
+| Seen in the file                                                                                      | Signal on every FASTQ of the sample |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| a pair of the sample contradicts `--groups`: declared one individual and seen as two, or the opposite | `identity_mismatch`                 |
+| no pair of it does, and one matches it to another sample of its individual                            | `identity_confirmed`                |
+| no pair of it does, and none compares it, with enough data, to another sample of its individual       | none, since nothing confirms it     |
+
+- **Both samples of a pair are marked**: a pair does not say which of the two is wrong. A sample that was swapped contradicts the others too, and `detail` has every pair that led to the signal, with the limits: `declared` (`same` or `different`), `sample` (the other one, by its accession), and `relatedness` and `sites`, or `correlation` and `depth`.
+- **A mismatch is taken back** by the same tool (`CONTRACT.md` §4), when every pair in its `detail` is in the new file, evaluated, and agrees with `--groups`: the signal is then `identity_confirmed`. A file that leaves one of them out takes nothing back, and says so with a `not_evaluated` warning. When it has another contradiction, the new `detail` keeps the old pairs beside the new ones. So importing a part of the study never clears what the whole of it showed. A sample that is given up, because nobody knows whose it is, leaves its line of `--groups`: the same file imported again then clears the good sample beside it.
+- **One transaction** has the last word of the tool on each FASTQ, read, and the new ones, written. There is one run for each import, also when there was nothing to store.
+- **Warnings**: an `identity_mismatch` for each pair that contradicts, and a `not_evaluated` for the pairs without enough data, for the samples of `--groups` that the file does not have, and for a file without pairs. The exit status is 0 with all of them: `scribo stale` and `colligo status --require-complete` are the ones that fail.
+- **Only in a public study**, as `outliers --signal`: `detail` says which samples are of one individual.
+
+What a pair cannot show: two individuals with one sample each, swapped with each other, look as they should. Identical twins have one genotype and go in one line of `--groups`. A tumour that lost part of its genome can be below 0.8, which is what `--relatedness-min` is for. Past some hundreds of samples somalier leaves out the pairs that look unrelated and were not declared to it: `SOMALIER_REPORT_ALL_PAIRS=1` makes it write all, and there a mismatch may need it to be taken back.
 
 ### diff
 
@@ -794,9 +826,9 @@ ERROR [<typed_code>]: <main message>
 
 Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
 
-New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3) and the warning `run_unchanged` (a run given to `diff` changed nothing in the table).
+New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3), `restricted_study` (a signal asked for in a study that is not recorded as public; exit 2) and the warnings `run_unchanged` (a run given to `diff` changed nothing in the table), `not_evaluated` (`outliers` and the imports of identity had too little to judge by), `outlier_unmarked` (`--signal` found no input to mark) and `identity_mismatch` (two samples are not what is declared of them, and the FASTQs of both were marked).
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table, and `diff` for one that cannot be compared; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 
@@ -840,6 +872,7 @@ Mandatory:
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: one planted change of each cause, each attributed correctly, and only the one with no cause exits with 3; a run that repeats every value, one that changes only the inputs, and one from before `declares`; ids that do not follow the numbers of the runs
 - `outliers`: a planted sample with a high `z` detected and its FASTQs marked; a small group and zero MAD not evaluated; a mark refused in a restricted study
-- `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq; `ingest somalier` with a swapped pair generates `identity_mismatch`
+- `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq
+- identity: a swapped pair marks both samples and makes their results stale, and the corrected file takes the marks back; a file without that pair, or with too little data on it, and another tool do not; imports at the same time neither
 - restricted: `--debug` refused; loose permission refused; `detail` without a real name
 - leakage: sentinel in path and value absent from `argv_shape`, from `detail` and from all output

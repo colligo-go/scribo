@@ -158,14 +158,32 @@ func (b *Backend) RecordSignals(ctx context.Context, runID int64, signals []db.S
 		return err
 	}
 	return translate(b.inTx(ctx, func(tx *sql.Tx) error {
-		for _, signal := range signals {
-			_, err := tx.ExecContext(ctx,
-				"INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-				runID, signal.Root, signal.Signal, signal.Source, signal.Detail, now())
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertSignals(ctx, tx, signals, runID, now())
 	}))
+}
+
+func (t *Tx) AppendSignals(ctx context.Context, signals []db.Signal, runID int64, at time.Time) error {
+	return translate(insertSignals(ctx, t.tx, signals, runID, timestamp(at)))
+}
+
+func insertSignals(ctx context.Context, tx *sql.Tx, signals []db.Signal, runID int64, at string) error {
+	for _, signal := range signals {
+		_, err := tx.ExecContext(ctx,
+			"INSERT INTO input_signals (run_id, input_root, signal, source, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			runID, signal.Root, signal.Signal, signal.Source, signal.Detail, at)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *Tx) LastIdentity(ctx context.Context, root, source string) (db.Signal, bool, error) {
+	last := db.Signal{Root: root, Source: source}
+	err := t.tx.QueryRowContext(ctx, `SELECT signal, detail FROM input_signals
+		WHERE input_root = ? AND source = ? AND signal <> 'suspect' ORDER BY id DESC LIMIT 1`, root, source).Scan(&last.Signal, &last.Detail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Signal{}, false, nil
+	}
+	return last, err == nil, translate(err)
 }

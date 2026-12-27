@@ -134,6 +134,10 @@ The mark is asked for and never automatic, since it cannot be taken back and abo
 
 `scribo ingest somalier` (and `ngscheckmate`) reads the output of those tools and records, per pair of samples, whether they match genetically. Samples declared as the same person that do not match, or declared different that match, become `identity_mismatch`; those that match as declared, `identity_confirmed`. It is the "propagated sample identity" of Colligo's backlog, closed with tools that already exist.
 
+Who is whom is given by the user, in the file `somalier relate --groups` takes. Colligo knows the runs of a study and not its people, and to guess them from what somalier saw would confirm whatever was swapped. A pair without enough data is not judged either: with none, the tools give 0, which looks like two people.
+
+Two things in the first design would have cried wolf. It took a relatedness above 0.1 for one person, so every family was a swap; now it is one limit, 0.8, between siblings and one person. And a mismatch stayed for ever, since the contract had no way to take one back, so one false alarm left a study incomplete in the two programs. Now the last word of each tool counts, and Scribo gives it with care: a mismatch goes away only when the pairs that led to it were compared again. Otherwise an import of three good samples would have cleared the swap that an import of all of them had found.
+
 ### MultiQC is the entry door
 
 `scribo ingest multiqc multiqc_data.json` imports the general per-sample metrics into the declared table. Everyone who runs nf-core already has this file: Scribo is useful in the first minute, without changing the pipeline. The table must exist; `schema --from-multiqc` generates the DDL for review. A report is written whole or not at all: every sample in one transaction and one run, so a value refused in the last sample leaves no first sample behind, and a column the table lacks is refused for the whole report, listing every missing column at once, rather than dropped in silence.

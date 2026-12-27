@@ -23,14 +23,20 @@ func signal(ctx context.Context, backend db.Backend, req SignalRequest, warn fun
 		return err
 	}
 	defer backend.Close()
+	return signalInRun(ctx, backend, req.Run, warn, func(runID int64) error {
+		return backend.RecordSignals(ctx, runID, req.Signals)
+	})
+}
+
+func signalInRun(ctx context.Context, backend db.Backend, meta db.RunMeta, warn func(exitcode.Warning), write func(runID int64) error) error {
 	if err := backend.EnsureContractTables(ctx); err != nil {
 		return err
 	}
-	runID, err := backend.BeginRun(ctx, req.Run)
+	runID, err := backend.BeginRun(ctx, meta)
 	if err != nil {
 		return err
 	}
-	writeErr := exitcode.Interrupted(ctx, backend.RecordSignals(ctx, runID, req.Signals))
+	writeErr := exitcode.Interrupted(ctx, write(runID))
 	endCtx, cancel := endContext(ctx)
 	defer cancel()
 	endRun(endCtx, backend, runID, writeErr, "the signals are stored", warn)

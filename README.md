@@ -67,6 +67,18 @@ scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate
 scribo outliers --db study.db --table fastp_qc --field after_filtering_q30_rate --z 7 --signal
 ```
 
+## Samples that were swapped
+
+[somalier](https://github.com/brentp/somalier) and [NGSCheckMate](https://github.com/parklab/NGSCheckMate) compare the genotypes of the samples, two by two. Say in a file which samples are of one individual, a line for each, as in `somalier relate --groups`, and Scribo tells which pairs contradict it. The FASTQs of both samples are marked: `colligo status` shows them as invalid, and `stale` lists the results made from them. Correct what was wrong, run the tool again and import its new file, and the marks are taken back. If it was your file of individuals that was wrong, correct it and import the same result again.
+
+```sh
+scribo ingest somalier --db study.db --groups individuals.txt somalier.pairs.tsv
+scribo ingest ngscheckmate --db study.db --groups individuals.txt output_all.txt
+scribo stale --db study.db
+```
+
+Two individuals with one sample each, swapped with each other, look right to any tool that compares samples.
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

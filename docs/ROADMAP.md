@@ -103,7 +103,7 @@ Criterion:
 
 - A fixture with three changes — by input, by version, with no cause — correctly attributed; the one with no cause exits with 3.
 - A planted sample with an alignment rate of 5% among samples at 90% becomes a `suspect` signal, and the `colligo status` of the same database shows it as suspect.
-- A pair of samples swapped in a `somalier.pairs.tsv` generates `identity_mismatch` in both.
+- A pair of samples swapped in a `somalier.pairs.tsv` generates `identity_mismatch` in both, which the two programs show, and importing the corrected file takes it back in both.
 
 ---
 
