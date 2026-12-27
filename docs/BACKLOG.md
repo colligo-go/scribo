@@ -157,3 +157,36 @@ Unlocks when: repeating the same flags becomes friction. Today shell variables s
 Status: nf-core/rnaseq needs only the FASTQs of a sample. These two also need the replicate, and chipseq the antibody and the control of each sample, which `CONTRACT.md` §3 does not list yet, so it would have to grow in both repositories.
 
 Unlocks when: a study of one of these assays has stale results to run again.
+
+---
+
+## `serve` — a screen for whoever does not use the terminal
+
+A page in the browser, on the user's own machine, that answers for each number of a study: does it still hold, if not why, and where did it come from. For the biologist who reads the results and never opens a terminal.
+
+Status: an idea of 2026-12-24, still being shaped. Decided: it waits for the complete Scribo, so that the screen shows what `stale`, `diff`, `outliers`, the identity checks and the rules already know, and computes nothing of its own. The rest is a proposal:
+
+- **Three levels.** The study: how many samples are in order, have stale numbers, are out of the pattern or may be swapped. The sample: everything about it, from every table. The number: whether it holds, the path to the file it came from, and the values it had. The whole table stays one click away.
+- **The pipeline view is the path of a number**, FASTQ → result → result, with the broken point marked. Scribo does not know the steps of a pipeline, and Nextflow already draws them.
+- **Acting never changes a number.** A note on a sample; "do not use this sample" with a reason, which leaves it out of an export and deletes nothing; the samplesheet of `stale` to download. Each record has an author, a date and a reason, and a decision made on a number that is now stale says so. Correcting a value by hand, running a pipeline and deleting stay out.
+- **One HTML file to send**, which opens with nothing installed.
+- **A documented API** (OpenAPI, as in Swagger) comes last: it serves programs, not the reader of the screen.
+
+A screen alone is not what sets Scribo apart (`RELATED.md` §4); what it shows is. Before it is built:
+
+- Ask two or three people who analyse sequencing data what they did, without presenting the idea: where they keep the results of each sample, whether they ever used a number that was out of date, and where they write why a sample was left out.
+- Try LaminDB by hand, the closest tool found.
+- Decide where notes and decisions are stored, and what the screen shows of a restricted database.
+- `internal/imports_test.go` forbids `net/http` today, and a read-only `Backend` sees the database at one moment until `Close`, so each request opens its own.
+
+Unlocks when: Slices 4 and 5 are closed, and the answers show that the problem is real.
+
+---
+
+## `stale` without a Colligo study
+
+Today `stale` and `--with-staleness` refuse a database without Colligo, although a result that changed after another used it is something Scribo knows alone: the edges of `--input-result` and the history are its own.
+
+Status: a record that reaches a file must then be shown as not checked, never as holding, since nobody verified the file. Seeing that the file itself changed is a larger step: `result_inputs` keeps the root of an input and not its path, so it may need a change to `CONTRACT.md`.
+
+Unlocks when: `serve` is built, which would have nothing to mark in a study without Colligo, or someone uses Scribo alone with chains of results.

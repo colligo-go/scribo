@@ -64,6 +64,20 @@ The test was small (not a full nf-core pipeline, one day). Its point is the shap
 
 Consequence: MultiQC is an entry door, not a competitor. `ingest multiqc` turns the report that everybody already has into a queryable history.
 
+### Screens over results
+
+For the screen in `BACKLOG.md`. Read on 2026-12-24 in the documentation of each tool, none tried by hand: "not found" means only that those pages do not mention it.
+
+| Tool | What its screen does | Not found |
+| --- | --- | --- |
+| MegaQC | Plots, distributions and timelines over many MultiQC reports; its README calls it "pretty unstable" | Provenance, results that no longer hold |
+| Datasette | Browses any SQLite database, with a JSON API and plugins | Provenance, results that no longer hold |
+| Seqera Platform | Lineage of runs, tasks and output files; needs AWS | A mark on a result whose input changed later |
+| LaminHub | Lineage as a graph, a catalogue, laboratory records | A mark on a result whose input changed later |
+| QuaC | Review of samples as pass, acceptable, poor or fail, with a comment | Not looked for |
+
+Consequence: tables, plots and comments on a screen are not a differentiator. Showing for each number whether it still holds, and why not, was not found in any of them.
+
 ---
 
 ## 5. Sample identity
@@ -96,6 +110,9 @@ As of this review (2026-11-01: the three tools tested above, plus nf-prov, DataL
 - Nextflow data lineage — docs.seqera.io/nextflow/tutorials/data-lineage
 - MultiQC — multiqc.info
 - MegaQC — github.com/MultiQC/MegaQC
+- Datasette — docs.datasette.io
+- Seqera Platform, data lineage — docs.seqera.io/platform-cloud/data/data-lineage
+- QuaC — biorxiv.org/content/10.1101/2023.03.06.531383v1
 - DVC — dvc.org
 - Dagster, data assets and staleness — docs.dagster.io
 - nf-prov — github.com/nextflow-io/nf-prov
