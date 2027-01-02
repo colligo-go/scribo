@@ -98,16 +98,8 @@ func TestOnlyARestrictedStudyIsKeptFromOthers(t *testing.T) {
 	}
 }
 
-func TestAStudyThatIsOnlyInTheWalOfANetworkIsRefusedToo(t *testing.T) {
-	path := newDatabaseFile(t)
-	writer := openBackend(t, path, localFS, db.OpenOptions{})
-	dump, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "colligo", "restricted.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writer.db.Exec(string(dump)); err != nil {
-		t.Fatal(err)
-	}
+func exposedCopyWithItsWal(t *testing.T, path string) string {
+	t.Helper()
 	copied := filepath.Join(t.TempDir(), "study.db")
 	for _, suffix := range []string{"", "-wal"} {
 		content, err := os.ReadFile(path + suffix)
@@ -119,6 +111,35 @@ func TestAStudyThatIsOnlyInTheWalOfANetworkIsRefusedToo(t *testing.T) {
 		}
 	}
 	chmod(t, filepath.Dir(copied), 0o755, 0o700)
+	return copied
+}
+
+func TestARestrictedStudyOfANetworkIsRefusedBeforeItsWalIsApplied(t *testing.T) {
+	path := dbtest.ColligoStudy(t, "restricted.sql")
+	writer := openBackend(t, path, localFS, db.OpenOptions{})
+	if _, err := writer.db.Exec("CREATE TABLE only_in_the_wal (Sample_id TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	copied := exposedCopyWithItsWal(t, path)
+	before := filesIn(t, filepath.Dir(copied))
+
+	_, err := openAt(copied, networkFS, db.OpenOptions{})
+
+	requireCode(t, err, exitcode.System, "insecure_permissions")
+	requireSameFiles(t, filepath.Dir(copied), before)
+}
+
+func TestAStudyThatIsOnlyInTheWalOfANetworkIsRefusedToo(t *testing.T) {
+	path := newDatabaseFile(t)
+	writer := openBackend(t, path, localFS, db.OpenOptions{})
+	dump, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "colligo", "restricted.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.db.Exec(string(dump)); err != nil {
+		t.Fatal(err)
+	}
+	copied := exposedCopyWithItsWal(t, path)
 
 	backend, err := openAt(copied, networkFS, db.OpenOptions{})
 
