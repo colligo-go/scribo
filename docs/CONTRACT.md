@@ -4,13 +4,14 @@ Shared normative document. An identical copy lives in `Colligo/docs/CONTRACT.md`
 
 This document defines everything the two tools write or read in common in the same database. Outside it, each one owns its own tables and neither writes to the other's tables.
 
-Contract version: **4**.
+Contract version: **5**.
 
 No version has changed a table yet, so a database written under an older one needs no migration.
 
 - **Version 2** lists in §3 every column of `files` that Scribo reads (the sample, the status and the verification baseline, besides the root and the path) and says in §6 how a file root maps to the status of the rows that hold it. A tool of version 1 that does not read `files.status` misses the invalidations of §6.
 - **Version 3** names the local filesystems of §2 instead of the network ones; lists in §3 every table Colligo creates, the columns Scribo reads to know a suppressed run and to pair FASTQs, and the accession as the name of a sample in a result; and says which edges of `result_inputs` are current and how a result used as an input is written down (§3), so that §6 can say when a result stops being stale and when a change in one result reaches the ones built on it. Nothing had been written to `result_inputs` before this version.
 - **Version 4** says in §4 which signals on a content count, so that a tool can take back an `identity_mismatch` that was wrong, and in §3 where Scribo reads whether a study is restricted. A tool of version 3 goes on telling a mismatch that was taken back.
+- **Version 5** says what a restricted study asks of both tools: where its database may be (§2), and by which id a sample or a file is named in what they say of it, for which Scribo reads the salt (§3). It says too that the root of an `adopted` file stands for its bytes, as the one of a `done` file does (§3). A tool of version 4 says the names, opens the database wherever it is, and reads an adopted file again at each use.
 
 ---
 
@@ -48,6 +49,22 @@ A command that only reads has two exceptions, because changing the journal mode 
 
 - On a local filesystem it may leave the journal mode as it finds it. Both modes are safe there.
 - On any filesystem, a database in `WAL` that the user cannot write to, or whose directory they cannot write to, may be opened with `immutable=1` while it has no `-wal` file or an empty one. A study archived as read-only is then read without locks and gains no file. The size and the modification time of the database are compared before and after, and an answer read from a file that changed is refused.
+
+### Where a restricted study may be
+
+The database of a restricted study (`study_meta`, §3) is opened only where nobody but its owner reaches it. Both tools look before they write anything to it, a change of journal mode included, and refuse the place with an error that does not name it. A public study, and a database that no Colligo study is in, may be anywhere.
+
+- **Permissions.** The mode of the database file, and of the directory that holds it, once symbolic links are followed, gives nothing to the group nor to others: a mode with any bit of `077` is refused. A directory above that one is not looked at, since its mode opens nothing of this one.
+- **Synced folders.** The database is in no folder that a program copies to a cloud, neither by the path that was given nor by the one that its links lead to. Each part of the two absolute paths is compared, in lower case, with these names:
+
+  ```
+  dropbox, google drive, googledrive, my drive, onedrive, icloud drive, icloud~,
+  com~apple~clouddocs, mobile documents, cloudstorage, sync, nextcloud
+  ```
+
+  A part is such a folder when it is one of them, when it begins with one that a space, `-` or `(` follows, as in `OneDrive - Hospital`, or when it begins with one that ends in `~`. A path in one of the folders of `COLLIGO_SYNC_DIRS`, separated as in `PATH`, is in a synced folder too.
+
+`--allow-insecure-permissions` and `--allow-synced-path` open it all the same, with a warning, and the `argv_shape` of the run records that they were given.
 
 ---
 
@@ -97,7 +114,20 @@ Colligo's `samples` table is the source of sample identity. Scribo reads: `id`, 
 
 ### `study_meta` — owner: Colligo
 
-Scribo reads the row whose `key` is `classification`: its `value`, a BLOB, holds the text `public` or `restricted`. A study is public only when it says `public`; one that says nothing is taken for restricted.
+Scribo reads two rows of it, each with its `value` in a BLOB:
+
+- `classification` holds the text `public` or `restricted`. A study is public only when it says `public`; one that says nothing, or that has no such table, is taken for restricted.
+- `salt` holds 32 random bytes. Only a restricted study has it, from its creation, and it never changes.
+
+What a tool says of a restricted study on stderr or in a log, and what it writes in the `detail` of a signal, names no sample and no file. In the place of the name goes its **opaque id**, which is the same in both tools and another one in another study:
+
+```
+hex(BLAKE3(salt || text))[:16]
+```
+
+`text` is the `accession` of a sample, or the `path` of a file as `files` has it. With the 32 bytes from `00` to `1f` as the salt, `SRR0000002` is `01d3012eabdaea74` and `ena/PRJEB0001/SRR0000002.fastq.gz` is `a1768b499d456c71`. A tool that finds no salt of 32 bytes writes `[REDACTED]` in the place of each name.
+
+The salt never leaves the database: whoever has it can confirm a name that they guess. What the user asks Scribo for, as the rows of `scribo query`, goes to stdout as the tables have it, with the names.
 
 ### `files` and `facts` — owner: Colligo
 
@@ -105,9 +135,9 @@ Scribo reads, from `files`, `blake3_root`, `path`, `sample_id`, `format`, `pair_
 
 - `path` is relative to the directory that holds the database, with `/` as the separator. When a symbolic link leads to the database, that is the directory of the link, where the files stay; only §2 looks at the directory of the real file.
 - `format` is `fastq` for a FASTQ. The two FASTQs of a pair have the same `pair_id`, and the name of each, which is the last element of its `path`, ends in `_1` or `_2` before the extension: that tells read 1 from read 2, and the rest of the path does not, because a file that replaces another sits in a directory of its own. A superseded file keeps its `pair_id`. A FASTQ with a NULL `pair_id` stands alone.
-- `status` is one of the statuses of Colligo's file state machine. `done` is the only status whose root stands for the bytes at `path`; `stale`, `invalid` and `superseded` invalidate the root (§6).
+- `status` is one of the statuses of Colligo's file state machine. `done` and `adopted` are the ones whose root stands for the bytes at `path`. An `adopted` file was already on the disk when Colligo took it: it was read whole then, so its root is the one of its bytes, and no checksum of a source says that they arrived whole. `stale`, `invalid` and `superseded` invalidate the root (§6).
 - The baseline is the `stat` taken with the last read of the file that passed every check, written together with `last_verified_at` and never by a `stat` alone: the size in bytes, the modification time in UTC to the nanosecond (`2006-01-02T15:04:05.000000000Z`, a `stat` and not an event, so not the millisecond timestamps of `tool_runs`), and the inode, 0 where the system has none. The three are NULL for a file no read has verified.
-- A row's `blake3_root` stands for the file at its `path` only while its `status` is `done` and the `stat` of the file equals its baseline. Otherwise the root is computed from the bytes, in a single read, and the input is not under custody.
+- A row's `blake3_root` stands for the file at its `path` only while its `status` is `done` or `adopted` and the `stat` of the file equals its baseline. Otherwise the root is computed from the bytes, in a single read, and the input is not under custody.
 - `facts.value` is JSON text in a BLOB. The `records` fact of a FASTQ, whose `extractor_version` starts with `fastq-`, holds `records`, its number of reads, and `bases`. A root may have that fact from more than one version of the extractor: the one with the latest `extracted_at` counts, and they are never added.
 
 ### `result_inputs` — owner: Scribo
@@ -150,7 +180,7 @@ CREATE TABLE IF NOT EXISTS input_signals (
 CREATE INDEX IF NOT EXISTS idx_input_signals_root ON input_signals(input_root);
 ```
 
-`source` says where the signal came from: `outlier:<field>`, `somalier`, `ngscheckmate`, `invariant:<rule>`. `detail` is canonical JSON with the numbers that justify the signal. Colligo consumes these signals in custody (§4); Scribo never changes Colligo's state directly.
+`source` says where the signal came from: `outlier:<field>`, `somalier`, `ngscheckmate`, `invariant:<rule>`. `detail` is canonical JSON with the numbers that justify the signal. In a restricted study, a sample, a file or the value of a key field in it is the opaque id of its text (`study_meta`), and the numbers stay; a signal of an older version may hold the name itself. Colligo consumes these signals in custody (§4); Scribo never changes Colligo's state directly.
 
 ---
 

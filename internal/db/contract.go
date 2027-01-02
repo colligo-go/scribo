@@ -1,6 +1,6 @@
 package db
 
-const ContractVersion = 4
+const ContractVersion = 5
 
 const ToolRunsDDL = `CREATE TABLE IF NOT EXISTS tool_runs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
