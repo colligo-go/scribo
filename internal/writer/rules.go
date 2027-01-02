@@ -13,6 +13,7 @@ import (
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/history"
 	"github.com/colligo-go/scribo/internal/rules"
 	"github.com/colligo-go/scribo/internal/validate"
 )
@@ -307,7 +308,8 @@ func (v violation) suspects() []inputPlan {
 }
 
 func recordSignals(ctx context.Context, backend db.Backend, table string, runID int64, checked verdict, warn func(exitcode.Warning)) {
-	signals, err := checked.signals(table)
+	study, _ := backend.Study()
+	signals, err := checked.signals(study, table)
 	if err == nil && len(signals) > 0 {
 		err = backend.RecordSignals(ctx, runID, signals)
 	}
@@ -328,11 +330,11 @@ type signalDetail struct {
 	Value     json.Number     `json:"value"`
 }
 
-func (v *verdict) signals(table string) ([]db.Signal, error) {
+func (v *verdict) signals(study db.Study, table string) ([]db.Signal, error) {
 	var signals []db.Signal
 	for _, found := range v.violations {
 		detail, err := db.CanonicalJSON(signalDetail{
-			Field: found.rule.Field, Limit: json.Number(found.outcome.Limit), RecordKey: json.RawMessage(found.record.recordKey),
+			Field: found.rule.Field, Limit: json.Number(found.outcome.Limit), RecordKey: json.RawMessage(history.KeyName(study, found.record.recordKey)),
 			Table: table, Value: json.Number(found.outcome.Value),
 		})
 		if err != nil {

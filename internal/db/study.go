@@ -30,10 +30,19 @@ func NewStudy(classification, salt []byte) Study {
 	return Study{Present: true, Restricted: string(classification) != "public", salt: salt}
 }
 
-// Opaque is the id by which both tools name a sample or a file of a restricted
-// study, as CONTRACT.md §3 defines it.
-func (s Study) Opaque(text string) string {
-	if len(s.salt) != saltSize {
+// TellsNamesApart is false in a restricted study without its salt, where every
+// Name is the same.
+func (s Study) TellsNamesApart() bool {
+	return !s.Restricted || len(s.salt) == saltSize
+}
+
+// Name is what a message or a signal calls a sample or a file: the text itself,
+// or in a restricted study its opaque id, as CONTRACT.md §3 defines it.
+func (s Study) Name(text string) string {
+	switch {
+	case !s.Restricted:
+		return text
+	case !s.TellsNamesApart():
 		return exitcode.Redacted
 	}
 	sum := blake3.Sum256(slices.Concat(s.salt, []byte(text)))

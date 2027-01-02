@@ -63,18 +63,21 @@ func ParseRecordKey(recordKey string) (db.Key, bool) {
 	return key, true
 }
 
-func OpaqueKey(study db.Study, recordKey string) (string, bool) {
-	key, named := ParseRecordKey(recordKey)
-	if !named {
-		return "", false
+func KeyName(study db.Study, recordKey string) string {
+	if !study.Restricted {
+		return recordKey
 	}
+	key, _ := ParseRecordKey(recordKey)
 	for name, value := range key {
 		if !value.IsNull {
-			key[name] = db.Value{Raw: study.Opaque(value.Raw)}
+			key[name] = db.Value{Raw: study.Name(value.Raw)}
 		}
 	}
-	opaque, err := RecordKey(nil, key)
-	return opaque, err == nil
+	named, err := RecordKey(nil, key)
+	if err != nil {
+		return exitcode.Redacted
+	}
+	return named
 }
 
 func ResultRoot(table, recordKey string, lastID int64) (string, error) {

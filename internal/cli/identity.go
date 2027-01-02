@@ -69,10 +69,11 @@ and import the same file again. Past some hundreds of samples somalier leaves
 out pairs that look unrelated; SOMALIER_REPORT_ALL_PAIRS=1 makes it write all.
 
 Each name must be the accession or the id of a sample of the Colligo study in
-the same database, which must not be restricted. A FASTQ newer than FILE
-refuses it all. Nothing is printed on success, and the exit status is 0 with
-or without a contradiction, which is a warning: the commands that fail are
-scribo stale and colligo status --require-complete.`,
+the same database. In a restricted study, the marks and the warnings have the
+opaque id of a sample, not its name. A FASTQ newer than FILE refuses it all.
+Nothing is printed on success, and the exit status is 0 with or without a
+contradiction, which is a warning: the commands that fail are scribo stale and
+colligo status --require-complete.`,
 		Example: ingestSomalierExamples,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -110,7 +111,7 @@ mean depth of 0.5 or less is not evaluated, with a not_evaluated warning.
 NGSCheckMate names a sample by its VCF. The name is taken up to .vcf, without
 the .ngscheckmate that nf-core/sarek adds, so SRR0000001.ngscheckmate.vcf is
 SRR0000001. It must then be the accession or the id of a sample of the Colligo
-study in the same database, which must not be restricted.`,
+study in the same database.`,
 		Example: ingestNGSCheckMateExamples,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {

@@ -15,6 +15,8 @@ type Judgement struct {
 	Contradictions []Pair
 	Unevaluated    []Pair
 	Absent         []string
+	study          db.Study
+	named          map[string]string
 	pairs          map[[2]string]Pair
 	individuals    map[string]int
 	bySample       map[string]*seen
@@ -26,9 +28,9 @@ type seen struct {
 	evaluated   bool
 }
 
-func Judge(comparison Comparison, groups [][]string) (Judgement, error) {
+func Judge(study db.Study, comparison Comparison, groups [][]string) (Judgement, error) {
 	judged := Judgement{
-		Comparison: comparison, individuals: individualsOf(groups),
+		Comparison: comparison, individuals: individualsOf(groups), study: study, named: map[string]string{},
 		pairs: make(map[[2]string]Pair, len(comparison.Pairs)), bySample: map[string]*seen{},
 	}
 	for _, pair := range comparison.Pairs {
@@ -63,6 +65,7 @@ func (j *Judgement) count(pair Pair, first, second *seen) {
 func (j *Judgement) of(sample string) *seen {
 	if j.bySample[sample] == nil {
 		j.bySample[sample] = &seen{}
+		j.named[j.study.Name(sample)] = sample
 	}
 	return j.bySample[sample]
 }
@@ -140,8 +143,8 @@ func (j Judgement) standing(sample, mismatch string) (standing, taken []map[stri
 		return nil, nil, false
 	}
 	for _, entry := range before.Pairs {
-		other, _ := entry["sample"].(string)
-		pair, compared := j.pairs[keyOf(sample, other)]
+		name, _ := entry["sample"].(string)
+		pair, compared := j.pairs[keyOf(sample, j.named[name])]
 		switch {
 		case !compared || !pair.Evaluated:
 			standing = append(standing, entry)
@@ -168,7 +171,7 @@ func (j Judgement) entry(sample string, pair Pair) map[string]any {
 	if j.declaredSame(pair) {
 		declared = "same"
 	}
-	return map[string]any{"sample": other, "declared": declared, j.Measure: number(pair.Measure), j.Amount: number(pair.Amount)}
+	return map[string]any{"sample": j.study.Name(other), "declared": declared, j.Measure: number(pair.Measure), j.Amount: number(pair.Amount)}
 }
 
 func (j Judgement) Describe(pair Pair) exitcode.Text {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/dbtest"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -58,6 +59,20 @@ func (p patients) file(name string) string {
 	return filepath.Join(filepath.Dir(p.path), filepath.FromSlash(name))
 }
 
+func (p patients) compared(relatedness string) result {
+	p.t.Helper()
+	pairs := "#sample_a\tsample_b\trelatedness\tn\npatient-7\tSRR0000003\t" + relatedness + "\t9000\n"
+	return p.run("ingest", "somalier", "--groups", writeTemp(p.t, "groups.csv", ""), writeTemp(p.t, "patients.pairs.tsv", pairs))
+}
+
+func (p patients) planted(args ...string) {
+	p.t.Helper()
+	for i := range 8 {
+		p.saved("--key", fmt.Sprintf("sample=S%d", i), fmt.Sprintf("Mapped_Reads=%d", 20+i), "note=clinic 9")
+	}
+	p.saved(append([]string{"Mapped_Reads=7007", "note=clinic 9"}, args...)...)
+}
+
 const (
 	patientFastq = "clinic/patient-7_1.fastq.gz"
 	patientMate  = "clinic/patient-7_2.fastq.gz"
@@ -91,8 +106,11 @@ var toldOf = map[string]func(t *testing.T, study patients) result{
 		changeMode(t, filepath.Dir(study.path), 0o700)
 		return study.upsert("--sample", "patient-7", "note=x")
 	},
-	"restricted_study": func(_ *testing.T, study patients) result {
-		return study.run("outliers", "--table", "rnaseq_qc", "--field", "Mapped_Reads", "--signal")
+	"restricted_study": func(t *testing.T, study patients) result {
+		const keep = "CREATE TABLE kept AS SELECT * FROM study_meta WHERE key = 'salt'; DELETE FROM study_meta WHERE key = 'salt'"
+		mustExec(t, study.path, keep)
+		t.Cleanup(func() { mustExec(t, study.path, "INSERT INTO study_meta SELECT * FROM kept") })
+		return study.compared("0.99")
 	},
 	"contract_mismatch": func(t *testing.T, study patients) result {
 		mustExec(t, study.path, "CREATE TABLE result_inputs (id INTEGER)")
@@ -233,6 +251,11 @@ var toldOf = map[string]func(t *testing.T, study patients) result{
 		study.saved("--key", "sample=SRR0000001", "Mapped_Reads=1", "note=patient-7")
 		return study.run("outliers", "--table", "rnaseq_qc", "--field", "Mapped_Reads", "--group-by", "note")
 	},
+	"outlier_unmarked": func(_ *testing.T, study patients) result {
+		study.planted("--key", "sample=patient-7")
+		return study.run("outliers", "--table", "rnaseq_qc", "--field", "Mapped_Reads", "--signal")
+	},
+	"identity_mismatch": func(_ *testing.T, study patients) result { return study.compared("0.99") },
 }
 
 var notToldOf = map[string]string{
@@ -241,8 +264,6 @@ var notToldOf = map[string]string{
 	"pragma_ineffective": "only a driver that ignores a PRAGMA gives it, and no name is in it",
 	"interrupted":        "its text is always the same, and TestSignalEndsAWaitingUpsertCleanly compares it whole",
 	"network_filesystem": "the disk of a test is local, and only the name of the filesystem is in it",
-	"outlier_unmarked":   "--signal is refused in a restricted study",
-	"identity_mismatch":  "the identity of samples is refused in a restricted study",
 }
 
 var onlyWhenRestricted = []string{"restricted_study", "insecure_permissions", "synced_path"}
@@ -285,6 +306,14 @@ func namesIn(text string, study patients) []string {
 	return names
 }
 
+func marksIn(t *testing.T, study patients) string {
+	t.Helper()
+	if scalar(t, study.path, "SELECT count(*) FROM sqlite_schema WHERE name = 'input_signals'") == "0" {
+		return ""
+	}
+	return strings.NewReplacer("7007", "", "7008", "").Replace(signals(t, study.path))
+}
+
 func TestNoCodeNamesASampleOfARestrictedStudy(t *testing.T) {
 	t.Parallel()
 	for _, info := range exitcode.Codes {
@@ -315,6 +344,9 @@ func TestNoCodeNamesASampleOfARestrictedStudy(t *testing.T) {
 			}
 			if names := namesIn(fmt.Sprint(query(t, study.path, "SELECT * FROM tool_runs")), study); names != nil {
 				t.Errorf("tool_runs holds %q", names)
+			}
+			if names := namesIn(marksIn(t, study), study); names != nil {
+				t.Errorf("input_signals holds %q:\n%s", names, signals(t, study.path))
 			}
 			if slices.Contains(onlyWhenRestricted, info.Code) {
 				return
@@ -349,6 +381,48 @@ func TestStderrNamesARestrictedStudyByTheIdsOfTheContract(t *testing.T) {
 	requireWarnings(t, got, "rule_unavailable")
 	if want := `→ record [["sample","01d3012eabdaea74"]]` + "\n"; !strings.Contains(got.Stderr, want) {
 		t.Errorf("stderr = %q, want %q", got.Stderr, want)
+	}
+}
+
+func TestASignalOfARestrictedStudyIsTheOneOfAPublicStudyInItsIds(t *testing.T) {
+	t.Parallel()
+	told := map[string]string{}
+	for _, classification := range []string{"public", "restricted"} {
+		study := patientStudy(t, classification)
+		study.planted("--sample", "patient-7", "--input", study.file(patientFastq))
+		requireOutput(t, study.run("outliers", "--table", "rnaseq_qc", "--field", "Mapped_Reads", "--group-by", "note", "--signal"))
+		requireWarnings(t, study.compared("0.99"), "identity_mismatch")
+		writeRules(t, study.path, patientRules)
+		requireFailure(t, study.upsert("--sample", "patient-7", "--input", study.file(patientMate), "Mapped_Reads=7008"), 3, "invariant_violated")
+		told[classification] = signals(t, study.path)
+	}
+
+	salt := make([]byte, 32)
+	for i := range salt {
+		salt[i] = byte(i)
+	}
+	var ids []string
+	for _, name := range []string{"patient-7", "PATIENT-7", "SRR0000003", "clinic 9"} {
+		quoted := `"` + name + `"`
+		if !strings.Contains(told["public"], quoted) {
+			t.Errorf("no signal of the public study has %s:\n%s", quoted, told["public"])
+		}
+		ids = append(ids, quoted, `"`+db.NewStudy([]byte("restricted"), salt).Name(name)+`"`)
+	}
+	if want := strings.NewReplacer(ids...).Replace(told["public"]); told["restricted"] != want || strings.Count(want, "\n") != 4 {
+		t.Errorf("signals of the restricted study:\n%s\nwant those of the public one in its ids:\n%s", told["restricted"], want)
+	}
+}
+
+func TestAMismatchOfARestrictedStudyIsTakenBackByItsIds(t *testing.T) {
+	t.Parallel()
+	study := patientStudy(t, "restricted")
+	requireWarnings(t, study.compared("0.99"), "identity_mismatch")
+
+	requireSuccess(t, study.compared("0.01"))
+
+	if got := fmtRows(query(t, study.path, "SELECT signal, count(DISTINCT input_root) FROM input_signals GROUP BY run_id ORDER BY run_id")); got != "[[identity_mismatch 3] [identity_confirmed 3]]" {
+		t.Errorf("signals %s, want the mismatch of the 3 FASTQs and then that they are confirmed", got)
 	}
 }
 

@@ -47,10 +47,11 @@ A group with fewer than 8 values, or with the same value in more than half of
 them, is not evaluated, with a not_evaluated warning. NULL is not a value.
 
 --signal marks the FASTQs behind each outlier as suspect, for colligo status
-to show. It needs the database of a Colligo study that is not restricted, and
-the value must be linked to its FASTQs, by --input or --map-sample colligo.
-A mark warns and blocks nothing, and it cannot be taken back: look at the
-list without --signal first.
+to show. It needs the database of a Colligo study, and the value must be
+linked to its FASTQs, by --input or --map-sample colligo. A mark warns and
+blocks nothing, and it cannot be taken back: look at the list without --signal
+first. In a restricted study the mark has the opaque ids of the record and of
+its group, not their names.
 
 The exit status is 0 with or without outliers. Without --signal, outliers
 never writes to the database.`,

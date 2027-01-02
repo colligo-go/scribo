@@ -11,7 +11,7 @@ import (
 )
 
 func TestTheStudyIsReadWhenTheDatabaseIsOpened(t *testing.T) {
-	const runOfTheContract = "01d3012eabdaea74"
+	const own, runOfTheContract = "SRR0000002", "01d3012eabdaea74"
 	tests := []struct {
 		name       string
 		dump       string
@@ -21,7 +21,7 @@ func TestTheStudyIsReadWhenTheDatabaseIsOpened(t *testing.T) {
 		restricted bool
 		id         string
 	}{
-		{name: "public", dump: "study.sql", statement: "SELECT 1", present: true, id: "[REDACTED]"},
+		{name: "public", dump: "study.sql", statement: "SELECT 1", present: true, id: own},
 		{name: "restricted", dump: "restricted.sql", statement: "SELECT 1", present: true, restricted: true, id: runOfTheContract},
 		{name: "restricted, to read", dump: "restricted.sql", statement: "SELECT 1", opts: db.OpenOptions{ReadOnly: true}, present: true, restricted: true, id: runOfTheContract},
 		{name: "without a classification", dump: "study.sql", statement: "DELETE FROM study_meta WHERE key = 'classification'", present: true, restricted: true, id: "[REDACTED]"},
@@ -30,9 +30,9 @@ func TestTheStudyIsReadWhenTheDatabaseIsOpened(t *testing.T) {
 		{name: "another study_meta", dump: "study.sql", statement: "ALTER TABLE study_meta RENAME COLUMN value TO content", present: true, restricted: true, id: "[REDACTED]"},
 		{name: "half a salt", dump: "restricted.sql", statement: "UPDATE study_meta SET value = substr(value, 1, 16) WHERE key = 'salt'", present: true, restricted: true, id: "[REDACTED]"},
 		{name: "public, and the user says restricted", dump: "study.sql", statement: "SELECT 1", opts: db.OpenOptions{Restricted: true}, present: true, restricted: true, id: "[REDACTED]"},
-		{name: "no study", statement: "SELECT 1", id: "[REDACTED]"},
+		{name: "no study", statement: "SELECT 1", id: own},
 		{name: "no study, and the user says restricted", statement: "SELECT 1", opts: db.OpenOptions{Restricted: true}, restricted: true, id: "[REDACTED]"},
-		{name: "a table of the user called samples", statement: "CREATE TABLE samples (accession TEXT)", id: "[REDACTED]"},
+		{name: "a table of the user called samples", statement: "CREATE TABLE samples (accession TEXT)", id: own},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -49,8 +49,8 @@ func TestTheStudyIsReadWhenTheDatabaseIsOpened(t *testing.T) {
 			if !known || study.Present != tt.present || study.Restricted != tt.restricted {
 				t.Errorf("Study = %+v, %v, want it known, Present %v and Restricted %v", study, known, tt.present, tt.restricted)
 			}
-			if got := study.Opaque("SRR0000002"); got != tt.id {
-				t.Errorf("Opaque = %q, want %q", got, tt.id)
+			if got := study.Name(own); got != tt.id {
+				t.Errorf("Name = %q, want %q", got, tt.id)
 			}
 		})
 	}

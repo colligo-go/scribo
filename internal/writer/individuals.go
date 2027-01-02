@@ -30,12 +30,16 @@ func recordIdentity(ctx context.Context, backend db.Backend, req IdentityRequest
 		return err
 	}
 	defer backend.Close()
-	err := validate.PublicStudy(backend, "the identity of samples is recorded only in a study that Colligo records as public",
-		"a signal says which samples are of one individual")
-	if err != nil {
+	if err := validate.InputsToMark(backend); err != nil {
 		return err
 	}
-	judged, err := judge(ctx, backend, req)
+	study, _ := backend.Study()
+	if !study.TellsNamesApart() {
+		return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy,
+			exitcode.Say("this restricted study has no salt to make the ids of its samples, and a mismatch without them could never be taken back"),
+			"Colligo gives the salt to a study that it creates as restricted; with a public one, leave --restricted out")
+	}
+	judged, err := judge(ctx, backend, study, req)
 	if err != nil {
 		return err
 	}
@@ -61,7 +65,7 @@ func recordIdentity(ctx context.Context, backend db.Backend, req IdentityRequest
 	return nil
 }
 
-func judge(ctx context.Context, backend db.Backend, req IdentityRequest) (identity.Judgement, error) {
+func judge(ctx context.Context, backend db.Backend, study db.Study, req IdentityRequest) (identity.Judgement, error) {
 	accessions := map[string]string{}
 	resolve := func(names []string) ([]string, error) {
 		resolved := make([]string, len(names))
@@ -95,7 +99,7 @@ func judge(ctx context.Context, backend db.Backend, req IdentityRequest) (identi
 			return identity.Judgement{}, exitcode.In(exitcode.Public("--groups"), err)
 		}
 	}
-	judged, err := identity.Judge(comparison, groups)
+	judged, err := identity.Judge(study, comparison, groups)
 	return judged, exitcode.In(req.File, err)
 }
 

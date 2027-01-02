@@ -50,9 +50,7 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		return OutliersResult{}, err
 	}
 	if req.Signals {
-		err := validate.PublicStudy(backend, "--signal is only for a study that Colligo records as public",
-			"a mark holds the key of the record, which may be the real name of a sample")
-		if err != nil {
+		if err := validate.InputsToMark(backend); err != nil {
 			return OutliersResult{}, err
 		}
 	}
@@ -229,6 +227,7 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 	if err != nil {
 		return nil, err
 	}
+	study, _ := backend.Study()
 	var signals []db.Signal
 	var edited, unlinked []string
 	for _, outlier := range found {
@@ -249,7 +248,7 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 			unlinked = append(unlinked, outlier.Key)
 			continue
 		}
-		detail, err := detailOf(req, outlier)
+		detail, err := detailOf(study, req, outlier)
 		if err != nil {
 			return nil, err
 		}
@@ -278,14 +277,14 @@ func lastWritten(ctx context.Context, backend db.Backend, record provenance.Reco
 	return rows[len(rows)-1].New, nil
 }
 
-func detailOf(req OutliersRequest, outlier Outlier) (string, error) {
+func detailOf(study db.Study, req OutliersRequest, outlier Outlier) (string, error) {
 	detail := map[string]any{
 		"field": req.Field, "limit": json.Number(numberValue(req.Limit).Raw), "mad": json.Number(outlier.Deviation.Raw),
-		"median": json.Number(outlier.Median.Raw), "record_key": json.RawMessage(outlier.Key), "table": req.Table,
+		"median": json.Number(outlier.Median.Raw), "record_key": json.RawMessage(history.KeyName(study, outlier.Key)), "table": req.Table,
 		"value": json.Number(outlier.Value.Raw), "z": json.Number(outlier.Score.Raw),
 	}
 	if req.GroupBy != "" {
-		detail["group_by"], detail["group"] = req.GroupBy, outlier.Group.Raw
+		detail["group_by"], detail["group"] = req.GroupBy, study.Name(outlier.Group.Raw)
 		if outlier.Group.IsNull {
 			detail["group"] = nil
 		}

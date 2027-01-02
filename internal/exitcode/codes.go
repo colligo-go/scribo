@@ -31,7 +31,7 @@ var Codes = []CodeInfo{
 	{CodeNoUniqueKey, Database, "the table has no unique key to name its records"},
 	{CodeUntypedComparison, Database, "a numeric comparison against a column without a type"},
 	{CodeColligoRequired, Database, "the command needs Colligo's tables in the database"},
-	{CodeRestrictedStudy, Database, "refused because the study is not recorded as public"},
+	{CodeRestrictedStudy, Database, "refused because the study is restricted"},
 	{CodeContractMismatch, Database, "a contract table differs from CONTRACT.md"},
 	{CodeKeyNotFound, Data, "no record has this key"},
 	{CodeKeyAlreadyExists, Data, "the record already exists and --insert-only was given"},

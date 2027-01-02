@@ -22,11 +22,16 @@ func compared(t *testing.T, rows ...string) Comparison {
 
 func judged(t *testing.T, groups string, rows ...string) Judgement {
 	t.Helper()
+	return judgedIn(t, db.Study{}, groups, rows...)
+}
+
+func judgedIn(t *testing.T, study db.Study, groups string, rows ...string) Judgement {
+	t.Helper()
 	declared, err := ReadGroups(strings.NewReader(strings.ReplaceAll(groups, " ", "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Judge(compared(t, rows...), declared)
+	got, err := Judge(study, compared(t, rows...), declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +97,7 @@ func TestJudgeOfTheRealFile(t *testing.T) {
 	}
 	for groups, want := range map[string]string{"declared": "", "none": "sample_1046-duplicate-sample_1046", "wrong": "sample_1046-duplicate-sample_1046 sample_1046-sample_1047"} {
 		lines := map[string][][]string{"declared": declared, "none": nil, "wrong": {{"sample_1047", "sample_1046"}}}[groups]
-		got, err := Judge(comparison, lines)
+		got, err := Judge(db.Study{}, comparison, lines)
 		if err != nil || names(got.Contradictions) != want || len(got.Unevaluated) != 0 {
 			t.Errorf("%s: contradictions %q, %d not evaluated, %v, want %q", groups, names(got.Contradictions), len(got.Unevaluated), err, want)
 		}
@@ -126,7 +131,7 @@ func TestJudgeRefusesAFileThatCannotBeWhole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = Judge(compared(t, tt.rows...), groups)
+		_, err = Judge(db.Study{}, compared(t, tt.rows...), groups)
 		var domain *exitcode.Error
 		if !errors.As(err, &domain) || domain.Code != exitcode.CodeInvalidFormat || domain.Message.Shown() != tt.want {
 			t.Errorf("%v: %v, want %q", tt.rows, err, tt.want)
@@ -198,12 +203,42 @@ func TestWordTakesAMismatchBackOnlyWithTheSamePairs(t *testing.T) {
 	}
 }
 
+func TestWordInARestrictedStudyHasItsIdsAndFollowsThem(t *testing.T) {
+	study := db.NewStudy([]byte("restricted"), make([]byte, 32))
+	word := func(before string, rows ...string) Word {
+		t.Helper()
+		got, err := judgedIn(t, study, "", rows...).Word("patient-7", before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	entry := func(sample, relatedness string) string {
+		return `{"declared":"different","relatedness":` + relatedness + `,"sample":"` + study.Name(sample) + `","sites":9000}`
+	}
+
+	swapped := word("", "patient-7 patient-8 0.99 9000", "patient-7 patient-9 0.01 9000")
+	if want := (Word{Signal: db.SignalIdentityMismatch, Detail: detail(entry("patient-8", "0.99"))}); swapped != want {
+		t.Errorf("%+v, want %+v", swapped, want)
+	}
+	if got, want := word(swapped.Detail, "patient-7 patient-9 0.99 9000"), (Word{Signal: db.SignalIdentityMismatch,
+		Detail: detail(entry("patient-8", "0.99"), entry("patient-9", "0.99"))}); got != want {
+		t.Errorf("beside another contradiction: %+v, want %+v", got, want)
+	}
+	if got := word(swapped.Detail, "patient-7 patient-9 0.01 9000"); got != (Word{Stands: true}) {
+		t.Errorf("without the pair: %+v, want the mismatch to stand", got)
+	}
+	if got, want := word(swapped.Detail, "patient-7 patient-8 0.01 9000"), (Word{Signal: db.SignalIdentityConfirmed, Detail: detail(entry("patient-8", "0.01"))}); got != want {
+		t.Errorf("with the pair right: %+v, want %+v", got, want)
+	}
+}
+
 func TestWordOfNGSCheckMateHasItsOwnNumbers(t *testing.T) {
 	comparison, err := ReadNGSCheckMate(strings.NewReader("a.vcf\tunmatched\tb.vcf\t0.2310\t23.5\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	judged, err := Judge(comparison, [][]string{{"a", "b"}})
+	judged, err := Judge(db.Study{}, comparison, [][]string{{"a", "b"}})
 	if err != nil {
 		t.Fatal(err)
 	}

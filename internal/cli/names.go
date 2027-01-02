@@ -59,15 +59,13 @@ func (o *globalOptions) study(ctx context.Context) db.Study {
 func (o *globalOptions) opaque(study db.Study, private any) string {
 	switch private := private.(type) {
 	case exitcode.Name:
-		return study.Opaque(string(private))
+		return study.Name(string(private))
 	case exitcode.Path:
 		if relative := provenance.RelativePaths(o.db, string(private)); len(relative) > 0 {
-			return study.Opaque(relative[0])
+			return study.Name(relative[0])
 		}
 	case exitcode.Key:
-		if key, isKey := history.OpaqueKey(study, string(private)); isKey {
-			return key
-		}
+		return history.KeyName(study, string(private))
 	}
 	return exitcode.Redacted
 }
