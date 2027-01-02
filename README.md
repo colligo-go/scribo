@@ -79,6 +79,10 @@ scribo stale --db study.db
 
 Two individuals swapped with all of their samples, as when each has only one, look right to any tool that compares samples.
 
+## A study under controlled access
+
+A study that Colligo records as restricted is treated as one. The data you ask for keeps its names. Errors, warnings and the marks that Colligo reads have an opaque id in the place of each sample and file, the one that Colligo prints too. So what Scribo leaves in the log of a job names nobody; a command that the log repeats still does. The database is refused where others reach it: run `chmod go=` on it and on its directory, and keep it out of folders that are copied to a cloud. `--restricted` asks for the same in any database.
+
 Run `scribo help exit-codes` for the exit status and the typed error code of every failure, and `scribo <command> --help` for the flags of a command.
 
 ## Status

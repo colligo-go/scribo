@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func rootWithChildren() *cobra.Command {
@@ -134,5 +138,25 @@ func TestTheCommandLineHidesWhatWasTypedAndNotWhatScriboHas(t *testing.T) {
 				t.Errorf("hidden %q, want %q", got.Message.String(), tt.hidden)
 			}
 		})
+	}
+}
+
+func TestTheSpecListsTheGlobalFlags(t *testing.T) {
+	spec, err := os.ReadFile("../../docs/SPEC.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := regexp.MustCompile("(?s)\n### Global flags\n\n```\n(.*?)```").FindString(string(spec))
+	var listed, accepted []string
+	for _, line := range regexp.MustCompile(`(?m)^--([a-z-]+) `).FindAllStringSubmatch(section, -1) {
+		listed = append(listed, line[1])
+	}
+	slices.Sort(listed)
+	root, _ := newRootCommand()
+	root.InitDefaultVersionFlag()
+	root.LocalFlags().VisitAll(func(flag *pflag.Flag) { accepted = append(accepted, flag.Name) })
+
+	if !slices.Equal(listed, accepted) {
+		t.Errorf("SPEC §10 lists %q, and scribo accepts %q", listed, accepted)
 	}
 }

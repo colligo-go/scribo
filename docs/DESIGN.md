@@ -176,7 +176,13 @@ A write through `sqlite3` or any other route creates a gap. Inside the transacti
 
 ### Classification is consumed, not reimplemented
 
-With Colligo's `study_meta` marking the study as restricted: `--debug` refused, permission checked, synced folder refused.
+Colligo's `study_meta` says whether a study is restricted, and Scribo classifies nothing itself. What it does with the answer is in SPEC §11. The choices behind it:
+
+- **A doubt is restricted.** So is a study that does not say it is public, and a database that cannot be read when an error has a name to show. The two mistakes do not cost the same: one hides what could be shown, the other puts a patient in the log of a cluster.
+- **The data keeps its names.** A table of ids could not be joined to the rest of the study, and whoever runs `query` has the database in hand. What goes to stderr was not asked for, and it is what ends in logs, e-mails and issues.
+- **The ids are Colligo's**, made with the salt that Colligo keeps in the study, so a sample has one id in the messages of both programs. Ids of its own would need a second secret in the same database, and the two logs could not be read together.
+- **A part of a message is hidden unless the code says that it is public.** A list of what to hide would leak in the first message that somebody forgot to add to it.
+- **`--debug` is refused although it prints no value.** A log of statements and times still tells what was done with the study and when, which is why Colligo refuses it too. The same command on a public study shows the same statements.
 
 ### `upsert` preserves fields not mentioned
 

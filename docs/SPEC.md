@@ -52,8 +52,7 @@ type Backend interface {
 
     JournalMode() string
     Warnings() []exitcode.Warning
-    Classification(ctx context.Context) (string, error)
-    ColligoPresent(ctx context.Context) (bool, error)
+    Study() (Study, bool)
 
     TableExists(ctx context.Context, table string) (bool, error)
     Tables(ctx context.Context) ([]string, error)
@@ -71,7 +70,6 @@ type Backend interface {
     FastqsOf(ctx context.Context, accession string) ([]Fastq, error)
     FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
-    IsPublic(ctx context.Context) (bool, error)
     InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
     Edges(ctx context.Context) ([]InputEdge, error)
     EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]RecordedEdge, error)
@@ -115,7 +113,7 @@ While a `Tx` is open, every method of the `Backend` returns an `internal` error,
 
 `Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes. `ChangedSince` compares the same two states for `stale` (§9), outside it, and says only whether they differ.
 
-`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
+`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (a network filesystem, or a restricted study where others reach it, §11) and the command layer prints it. `Study()` gives what the last `Open` learnt of the Colligo study, also after one that refused it and after `Close`, because the message of the error must know what it may name; it is `false` when nothing could be read. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
 
 `BeginTx` opens `BEGIN IMMEDIATE` (`_txlock=immediate` in the DSN).
 
@@ -138,9 +136,17 @@ const (
 )
 
 type OpenOptions struct {
-    JournalMode string
-    BusyTimeout int
-    Restricted  bool
+    BusyTimeout              int
+    Restricted               bool
+    AllowSyncedPath          bool
+    AllowInsecurePermissions bool
+    Trace                    func(statement string, took time.Duration)
+    ReadOnly                 bool
+}
+
+type Study struct {
+    Present    bool
+    Restricted bool
 }
 
 type Column struct {
@@ -149,6 +155,7 @@ type Column struct {
     Affinity     string
     Nullable     bool
     Declared     bool
+    Collation    string
 }
 
 type Key    map[string]Value
@@ -241,6 +248,20 @@ type Baseline struct {
     Inode   int64
 }
 
+type Fastq struct {
+    Root   string
+    Path   string
+    Status string
+    PairID string
+}
+
+type InvalidFile struct {
+    Root      string
+    Reason    string
+    Path      string
+    Accession string
+}
+
 type Reads struct {
     Counted bool
     Reads   int64
@@ -258,17 +279,6 @@ type Signal struct {
     Signal string
     Source string
     Detail string
-}
-
-type Node struct {
-    ID     string
-    Kind   string
-    Reason string
-}
-
-type Edge struct {
-    From string
-    To   string
 }
 
 type HistoryRow struct {
@@ -310,8 +320,8 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 
 Then:
 
-1. Read `study_meta` if it exists. A `restricted` classification turns on the regime of §11.
-2. A Colligo study is present when `samples`, `files` and `facts` all exist: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first feature that depends on Colligo, which reports unavailability instead of failing silently.
+1. `Open` reads the class and the salt of the study from `study_meta`. A database with `samples`, `files` and `facts` and without `study_meta` holds a study that says nothing of its class. A restricted one has to obey §11 before anything is written. When the journal mode of the file has to change, the study is read first, on a connection that leaves the mode as it is, so a refused one keeps every byte. One case is left: on a network filesystem that first look does not see a `-wal`, so a study whose class is only there is refused after SQLite has put the `-wal` into the file.
+2. A feature that depends on Colligo needs `samples`, `files` and `facts`, all three: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first of these features, which reports unavailability instead of failing silently.
 
 ---
 
@@ -568,14 +578,14 @@ A sample goes in only when running it again can clear its results. It is left ou
 ### Global flags
 
 ```
---db             path of the database                 mandatory
---table          name of the table                    mandatory where indicated
---journal-mode   wal|delete                           optional, default detected
---busy-timeout   ms                                   optional, default 5000
---rules          path of scribo.rules.toml            optional
---quiet          suppresses non-essential stdout
---debug          each SQL statement and its time, on stderr   refused in a restricted study
---version        prints the version, the Git commit and the Go version, and exits
+--db                          path of the database                                     mandatory
+--table                       name of the table                                        mandatory where indicated
+--busy-timeout                milliseconds to wait for a lock                          optional, default 5000
+--restricted                  treats the study as restricted, also a public one        §11
+--allow-synced-path           accepts a restricted study in a synced folder            §11
+--allow-insecure-permissions  accepts a restricted study that others may use           §11
+--debug                       each SQL statement and its time, on stderr               refused in a restricted study
+--version                     the version, the Git commit and the Go version, and exits
 ```
 
 `scribo help exit-codes` prints the table of §12 with one line of meaning per code, for whoever writes a pipeline around Scribo. It is generated from one registry, `exitcode.Codes`, and a test keeps that registry and the `Typed codes:` list of §12 identical. `--version` prints `scribo <version> (commit <sha>, <go version>)` on stdout.
@@ -798,14 +808,25 @@ Lists the records whose value of a numeric field is far from the values of the o
 
 ---
 
-## 11. Restricted database
+## 11. Restricted study
 
-With a restricted `study_meta`, or `--restricted`:
+A Colligo study is restricted unless its `study_meta` says that it is `public` (`CONTRACT.md` §3): one that says nothing, or something else, is restricted. `--restricted` asks for the same in any database, also in one without a study.
 
-- `--debug` → error.
-- Permission `0600` expected; looser → error, `--allow-insecure-permissions` recorded.
-- Path in a synced folder → error, `--allow-synced-path`.
-- `detail` of signals and error messages use Colligo's opaque identifiers, never the real name.
+**The data keeps its names.** What a command was asked for goes to stdout as it is, in every study. What nobody asked for does not: stderr ends in the log of a pipeline and in the text of an issue, and Colligo reads `input_signals`. In a restricted study these have:
+
+- the opaque id of `CONTRACT.md` §3, the one that Colligo prints too, for a sample, for the value of a key field, for the group of `outliers --group-by`, and for a file below the directory of the database, by its path from there. A `record_key` keeps its fields and has an id for each value. In a key column that is `NOCASE` it is the id of the text that the history keeps, in capitals;
+- `[REDACTED]` for the rest of what the user typed or a file holds: a value, a note, any other file, a flag that does not exist;
+- the text itself for the names of tables and columns, for what Scribo counted, and for its own words. The code marks each of these parts as public (`exitcode.Public`). A part with no mark is hidden, so what somebody forgets to mark shows nothing.
+
+**An error from before the database is opened**, in the flags for instance, looks for the class when it has something to hide: it opens the database to read, for at most 200 ms. A database that is there and whose class cannot be read is taken for restricted, and its path is hidden too. A file that is no database holds no study.
+
+**Without a salt** of 32 bytes there is no id, and every name is `[REDACTED]`: a public study opened with `--restricted`, or one that says nothing of its class. The mark of `outliers` or of a rule is stored with no name in it. An import of identity is refused with `restricted_study`, since nothing could take its mismatches back (§10).
+
+**The place** is the one of `CONTRACT.md` §2. When others may use the database or its directory, the error is `insecure_permissions`, and in a synced folder it is `synced_path`. Both exit 5, before a byte of the file changes (§3 has the one exception), and do not name the place. `--allow-insecure-permissions` and `--allow-synced-path` go on all the same, with a warning of the same code, and `argv_shape` records the flag.
+
+**The files that Scribo writes** from it, with `export --out` and `stale --samplesheet`, are for their owner alone (`0600`), also when they replace one that others could read, and are refused in a synced folder without `--allow-synced-path`.
+
+**`--debug`** is refused with `restricted_study`, exit 2, before it writes a line: its statements have no value, and still tell what was done with the study, and when.
 
 ---
 
@@ -830,6 +851,8 @@ ERROR [<typed_code>]: <main message>
 Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
 Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `insecure_permissions`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
+
+New in Slice 5: `insecure_permissions` and `synced_path` (a restricted study is where others reach it, §11; exit 5, and a warning when a flag allows it).
 
 New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3), `restricted_study` (what a restricted study does not allow; exit 2) and the warnings `run_unchanged` (a run given to `diff` changed nothing in the table), `not_evaluated` (`outliers` and the imports of identity had too little to judge by), `outlier_unmarked` (`--signal` found no input to mark) and `identity_mismatch` (two samples are not what is declared of them, and the FASTQs of both were marked).
 
@@ -877,5 +900,5 @@ Mandatory:
 - `outliers`: a planted sample with a high `z` detected and its FASTQs marked; a small group and zero MAD not evaluated; a mark of a restricted study in its opaque ids
 - `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq
 - identity: a swapped pair marks both samples and makes their results stale, and the corrected file takes the marks back; a file without that pair, or with too little data on it, and another tool do not; imports at the same time neither
-- restricted: `--debug` refused; loose permission refused; `detail` without a real name
-- leakage: sentinel in path and value absent from `argv_shape`, from `detail` and from all output
+- restricted: no sample, file or value on stderr, in `argv_shape` nor in `detail`, whatever the error; the ids are the ones of Colligo; a signal is the one of a public study in its ids, and a mismatch is taken back by them; a study that others reach is refused with every byte as it was; `--debug` refused
+- leakage: a path and a value of the arguments absent from `argv_shape` in any study
