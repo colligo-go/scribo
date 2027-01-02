@@ -506,13 +506,16 @@ func TestAnErrorFromBeforeTheDatabaseIsOpenedHidesTheSame(t *testing.T) {
 
 func TestLookingForTheClassOfAStudyChangesNothing(t *testing.T) {
 	t.Parallel()
-	study := patientStudy(t, "restricted")
-	study.saved("--key", "sample=patient-7", "note=x")
-	before := filesIn(t, filepath.Dir(study.path))
+	for _, journalMode := range []string{"WAL", "DELETE"} {
+		study := patientStudy(t, "restricted")
+		study.saved("--key", "sample=patient-7", "note=x")
+		mustExec(t, study.path, "PRAGMA journal_mode = "+journalMode)
+		before := filesIn(t, filepath.Dir(study.path))
 
-	requireFailure(t, study.upsert("--patient-7"), 1, "usage")
+		requireFailure(t, study.upsert("--patient-7"), 1, "usage")
 
-	requireSameFiles(t, filepath.Dir(study.path), before)
+		requireSameFiles(t, filepath.Dir(study.path), before)
+	}
 }
 
 func TestNoCommandOpensARestrictedStudyThatOthersReach(t *testing.T) {
