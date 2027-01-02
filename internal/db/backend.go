@@ -20,6 +20,10 @@ type OpenOptions struct {
 	AllowSyncedPath          bool
 	AllowInsecurePermissions bool
 
+	// Trace is told of each statement, without its values, and of the time it
+	// took. A restricted study is not opened with one.
+	Trace func(statement string, took time.Duration)
+
 	// ReadOnly makes every read until Close see the database at one moment, and
 	// a write an internal error.
 	ReadOnly bool

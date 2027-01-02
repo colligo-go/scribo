@@ -66,20 +66,27 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if access.Has("_journal_mode") && stored != b.journalMode {
 		err := b.look(ctx, file, filesystem, opts)
 		if err == nil {
-			err = b.checkPlace(absPath, file, opts)
+			err = b.checkRestricted(absPath, file, opts)
 		}
 		if err != nil {
 			return b.failedToOpen(err, absPath)
 		}
 	}
-	b.db, err = openHandle(ctx, file, access, opts.BusyTimeout)
+	var trace *tracer
+	if opts.Trace != nil {
+		trace = &tracer{}
+	}
+	b.db, err = openHandle(ctx, file, access, opts.BusyTimeout, trace)
 	if err == nil {
 		err = b.learnStudy(ctx, b.db, opts)
 	}
 	if err == nil {
-		err = b.checkPlace(absPath, file, opts)
+		err = b.checkRestricted(absPath, file, opts)
 	}
 	if err == nil {
+		if trace != nil {
+			trace.tell = opts.Trace
+		}
 		err = b.checkTables(ctx, contractDocument, db.ContractTables...)
 	}
 	if err != nil {
@@ -106,7 +113,7 @@ func (b *Backend) look(ctx context.Context, file string, filesystem FSInfo, opts
 	if !filesystem.Local {
 		access = url.Values{"mode": {"ro"}, "immutable": {"1"}}
 	}
-	handle, err := openHandle(ctx, file, access, opts.BusyTimeout)
+	handle, err := openHandle(ctx, file, access, opts.BusyTimeout, nil)
 	if err == nil {
 		defer handle.Close()
 		err = b.learnStudy(ctx, handle, opts)
@@ -127,9 +134,13 @@ func (b *Backend) learnStudy(ctx context.Context, q querier, opts db.OpenOptions
 	return nil
 }
 
-func (b *Backend) checkPlace(absPath, file string, opts db.OpenOptions) error {
+func (b *Backend) checkRestricted(absPath, file string, opts db.OpenOptions) error {
 	if b.study == nil || !b.study.Restricted {
 		return nil
+	}
+	if opts.Trace != nil {
+		return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, exitcode.Say("--debug is not for a restricted study"),
+			"it would log everything that is done with data under controlled access")
 	}
 	var err error
 	b.exposed, err = place.CheckStudy(absPath, file, place.Allowed{

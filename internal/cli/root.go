@@ -19,6 +19,7 @@ type handler func(*cobra.Command, []string) error
 type globalOptions struct {
 	db      string
 	table   string
+	debug   bool
 	open    db.OpenOptions
 	backend db.Backend
 }
@@ -32,6 +33,11 @@ func newRootCommand() (*cobra.Command, *globalOptions) {
 		Version:       versionText(),
 		SilenceErrors: true,
 		SilenceUsage:  true,
+		PersistentPreRun: func(command *cobra.Command, _ []string) {
+			if options.debug {
+				options.open.Trace = statementsTo(command.ErrOrStderr())
+			}
+		},
 		RunE: func(command *cobra.Command, _ []string) error {
 			return command.Help()
 		},
@@ -42,6 +48,7 @@ func newRootCommand() (*cobra.Command, *globalOptions) {
 	root.PersistentFlags().BoolVar(&options.open.Restricted, "restricted", false, "treat the study as restricted, also when it is recorded as public")
 	root.PersistentFlags().BoolVar(&options.open.AllowSyncedPath, "allow-synced-path", false, "accept a restricted study in a folder that is copied to a cloud")
 	root.PersistentFlags().BoolVar(&options.open.AllowInsecurePermissions, "allow-insecure-permissions", false, "accept a restricted study that others may read or change")
+	root.PersistentFlags().BoolVar(&options.debug, "debug", false, "write each SQL statement and its time to stderr, without the values")
 	root.AddCommand(newUpsertCommand(options))
 	root.AddCommand(newLogCommand(options))
 	root.AddCommand(newQueryCommand(options))

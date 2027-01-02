@@ -22,7 +22,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **`Tx` does not embed `Backend`.** A nested transaction does not exist in SQLite. The narrow interface makes the error impossible to write.
 
-**Clean stdout on write success.** An `upsert` that succeeds prints nothing, unless `--debug`. Errors on stderr. `query`, `export` and `log` produce data on stdout.
+**Clean stdout on write success.** An `upsert` that succeeds prints nothing. Errors, warnings and `--debug` on stderr. `query`, `export` and `log` produce data on stdout.
 
 **Every write is an explicit transaction.** Even a single one. Total atomicity, without exception.
 

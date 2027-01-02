@@ -39,11 +39,15 @@ func buildDSN(absPath string, access url.Values, busyTimeoutMS int) string {
 	return location.String()
 }
 
-func openHandle(ctx context.Context, file string, access url.Values, busyTimeoutMS int) (*sql.DB, error) {
-	handle, err := sql.Open("sqlite", buildDSN(file, access, busyTimeoutMS))
+func openHandle(ctx context.Context, file string, access url.Values, busyTimeoutMS int, trace *tracer) (*sql.DB, error) {
+	connector, err := sqlite.NewConnector(buildDSN(file, access, busyTimeoutMS))
 	if err != nil {
 		return nil, err
 	}
+	if trace != nil {
+		trace.Connector, connector = connector, trace
+	}
+	handle := sql.OpenDB(connector)
 	handle.SetMaxOpenConns(1)
 	handle.SetMaxIdleConns(1)
 	handle.SetConnMaxLifetime(0)
