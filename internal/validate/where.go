@@ -1,8 +1,6 @@
 package validate
 
 import (
-	"fmt"
-
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
@@ -34,7 +32,7 @@ func splitWhere(text string, at, width int, op db.Op) (string, db.Op, string, er
 
 func whereUsage(text string) error {
 	return exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-		fmt.Sprintf("--where %q must be FIELD<op>VALUE with op one of = != > < >= <=", text),
+		exitcode.Say("--where %q must be FIELD<op>VALUE with op one of = != > < >= <=", text),
 		"for example --where \"Alignment_Rate>90\"; a NULL is filtered with --is-null FIELD")
 }
 
@@ -92,7 +90,7 @@ func comparison(column db.Column, op db.Op, value string, forceText bool) (db.Pr
 		return predicate, nil
 	case op.Ordering():
 		return db.Predicate{}, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison,
-			fmt.Sprintf("%s is not a numeric column; %s would compare text", column.Name, op),
+			exitcode.Say("%s is not a numeric column; %s would compare text", exitcode.Public(column.Name), exitcode.Public(op.String())),
 			"pass --force-text to compare as text (ISO dates sort correctly as text)")
 	}
 	return predicate, nil

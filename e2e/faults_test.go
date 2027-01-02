@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 func requireIntegrity(t *testing.T, path string) {
@@ -77,12 +79,13 @@ func TestCorruptDatabaseIsRefusedAndLeftAlone(t *testing.T) {
 	t.Parallel()
 	garbage := bytes.Repeat([]byte{0xA5, 0x3C, 0x00, 0xFF}, 25)
 	tests := []struct {
-		name    string
-		damage  func(content []byte) []byte
-		message string
+		name        string
+		damage      func(content []byte) []byte
+		message     string
+		mayBeAStudy bool
 	}{
-		{"header overwritten", func(content []byte) []byte { return append(append([]byte{}, garbage...), content[len(garbage):]...) }, "file is not a database"},
-		{"truncated in half", func(content []byte) []byte { return content[:len(content)/2] }, "database disk image is malformed"},
+		{"header overwritten", func(content []byte) []byte { return append(append([]byte{}, garbage...), content[len(garbage):]...) }, "file is not a database", false},
+		{"truncated in half", func(content []byte) []byte { return content[:len(content)/2] }, "database disk image is malformed", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -102,8 +105,12 @@ func TestCorruptDatabaseIsRefusedAndLeftAlone(t *testing.T) {
 			} {
 				got := runScribo(t, args...)
 				requireFailure(t, got, 5, "io_error")
-				if !strings.Contains(got.Stderr, tt.message) || !strings.Contains(got.Stderr, "→ "+path+"\n") {
-					t.Errorf("%s: stderr = %q, want %q and the path", args[0], got.Stderr, tt.message)
+				place := path
+				if tt.mayBeAStudy {
+					place = exitcode.Redacted
+				}
+				if !strings.Contains(got.Stderr, tt.message) || !strings.Contains(got.Stderr, "→ "+place+"\n") {
+					t.Errorf("%s: stderr = %q, want %q and %s", args[0], got.Stderr, tt.message, place)
 				}
 				if !bytes.Equal(readBytes(t, path), damaged) {
 					t.Fatalf("%s changed the damaged file", args[0])

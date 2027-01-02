@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,7 +16,7 @@ func completeVersions(table multiqc.Table, report, module, given string) (*exitc
 	beside, unread := versionsBeside(report, module)
 	if given != "" && len(beside) > 0 && !slices.Contains(beside, given) {
 		return nil, usageFor("ingest multiqc", "%s has %s %s, not the %s of --tool-version",
-			multiqc.SoftwareVersionsFile, module, strings.Join(beside, ", "), given)
+			exitcode.Public(multiqc.SoftwareVersionsFile), module, strings.Join(beside, ", "), given)
 	}
 	version := given
 	if version == "" && len(beside) == 1 {
@@ -28,7 +27,7 @@ func completeVersions(table multiqc.Table, report, module, given string) (*exitc
 	for _, sample := range samples {
 		recorded := table.Versions[sample]
 		if given != "" && recorded != "" && recorded != given {
-			return nil, usageFor("ingest multiqc", "the report has %s %s for %s, not the %s of --tool-version", module, recorded, sample, given)
+			return nil, usageFor("ingest multiqc", "the report has %s %s for %s, not the %s of --tool-version", module, recorded, exitcode.Name(sample), given)
 		}
 		if recorded == "" {
 			table.Versions[sample] = version
@@ -43,17 +42,17 @@ func completeVersions(table multiqc.Table, report, module, given string) (*exitc
 
 	warning := exitcode.Warning{
 		Code:    exitcode.CodeToolVersionUnknown,
-		Message: fmt.Sprintf("the report records no version of %s; tool_version is NULL", module),
-		Context: "give it with --tool-version",
+		Message: exitcode.Say("the report records no version of %s; tool_version is NULL", module),
+		Context: exitcode.Say("give it with --tool-version"),
 	}
 	if len(without) < len(samples) {
-		warning.Message = fmt.Sprintf("the report records no version of %s for %s; their tool_version is NULL", module, strings.Join(without, ", "))
+		warning.Message = exitcode.Say("the report records no version of %s for %s; their tool_version is NULL", module, exitcode.List[exitcode.Name](without))
 	}
 	switch {
 	case unread != nil:
-		warning.Context = fmt.Sprintf("%v; give it with --tool-version", unread)
+		warning.Context = exitcode.Say("%v; give it with --tool-version", unread)
 	case len(beside) > 1:
-		warning.Context = fmt.Sprintf("%s has %s; give the one that made these values with --tool-version", multiqc.SoftwareVersionsFile, strings.Join(beside, ", "))
+		warning.Context = exitcode.Say("%s has %s; give the one that made these values with --tool-version", exitcode.Public(multiqc.SoftwareVersionsFile), strings.Join(beside, ", "))
 	}
 	return &warning, nil
 }

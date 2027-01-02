@@ -187,6 +187,22 @@ func TestOutliersMarksWithTheGroupInTheDetail(t *testing.T) {
 	}
 }
 
+func TestOutliersMarksWithoutANameInAStudyThatSaysNothingOfItsClass(t *testing.T) {
+	t.Parallel()
+	path := plantedStudy(t)
+	mustExec(t, path, "ALTER TABLE study_meta RENAME TO meta")
+	t.Cleanup(func() { mustExec(t, path, "ALTER TABLE meta RENAME TO study_meta") })
+
+	if got := requireOutput(t, outliers(t, path, "--signal", "--group-by", "note")); got != outliersHeader+planted {
+		t.Errorf("output:\n%s\nwant:\n%s", got, outliersHeader+planted)
+	}
+
+	detail := ` suspect outlier:rate {"field":"rate","group":null,"group_by":"note","limit":3.5,"mad":0.45,"median":90,"record_key":[["sample","[REDACTED]"]],"table":"star_qc","value":5,"z":-127.4}`
+	if got, want := signals(t, path), mateOne+detail+"\n"+mateTwo+detail; got != want {
+		t.Errorf("signals:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestOutliersThatCannotBeMarkedAreNotListed(t *testing.T) {
 	t.Parallel()
 	path := plantedStudy(t)
@@ -236,11 +252,6 @@ func TestOutliersRefusals(t *testing.T) {
 	t.Parallel()
 	alone := newDB(t, starTable, nearNinety, "CREATE TABLE keyless (rate REAL)")
 	broken := newDB(t, starTable, nearNinety, "INSERT INTO star_qc (sample, rate) VALUES (CAST(X'ff' AS TEXT), 5)")
-	restricted := plantedStudy(t)
-	mustExec(t, restricted, "UPDATE study_meta SET value = CAST('restricted' AS BLOB) WHERE key = 'classification'")
-	t.Cleanup(func() {
-		mustExec(t, restricted, "UPDATE study_meta SET value = CAST('public' AS BLOB) WHERE key = 'classification'")
-	})
 
 	for _, tt := range []struct {
 		name string
@@ -260,15 +271,10 @@ func TestOutliersRefusals(t *testing.T) {
 		{"a table without a key", runScribo(t, "outliers", "--db", alone, "--table", "keyless", "--field", "rate"), 2, "no_unique_key", "keyless has no unique key"},
 		{"a key that is not text", outliers(t, broken), 3, "invalid_value", "UTF-8"},
 		{"a mark without a study", outliers(t, alone, "--signal"), 2, "colligo_required", "there is no input to mark"},
-		{"a mark in a restricted study", outliers(t, restricted, "--signal"), 2, "restricted_study", "--signal is only for a study that Colligo records as public"},
 	} {
 		requireFailure(t, tt.got, tt.exit, tt.code)
 		if !strings.Contains(tt.got.Stderr, tt.want) {
 			t.Errorf("%s: stderr = %q, want %q", tt.name, tt.got.Stderr, tt.want)
 		}
 	}
-	if got := signals(t, restricted); got != "" {
-		t.Errorf("a refused mark was stored: %s", got)
-	}
-	requireOutput(t, outliers(t, restricted))
 }

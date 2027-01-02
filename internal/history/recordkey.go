@@ -3,7 +3,6 @@ package history
 import (
 	"encoding/json"
 	"sort"
-	"strconv"
 	"unicode/utf8"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -13,7 +12,7 @@ import (
 func RecordKey(columns map[string]db.Column, key db.Key) (string, error) {
 	if len(key) == 0 {
 		return "", exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-			"record key has no fields",
+			exitcode.Say("record key has no fields"),
 			"give at least one key field")
 	}
 
@@ -27,14 +26,14 @@ func RecordKey(columns map[string]db.Column, key db.Key) (string, error) {
 	for _, name := range names {
 		value := db.Fold(columns[name], key[name])
 		if !utf8.ValidString(name) {
-			return "", invalidUTF8("a field name")
+			return "", invalidUTF8(exitcode.Say("a field name"))
 		}
 		if value.IsNull {
 			pairs = append(pairs, []any{name, nil})
 			continue
 		}
 		if !utf8.ValidString(value.Raw) {
-			return "", invalidUTF8("the value of field " + strconv.Quote(name))
+			return "", invalidUTF8(exitcode.Say("the value of field %q", exitcode.Public(name)))
 		}
 		pairs = append(pairs, []any{name, value.Raw})
 	}
@@ -64,6 +63,23 @@ func ParseRecordKey(recordKey string) (db.Key, bool) {
 	return key, true
 }
 
+func KeyName(study db.Study, recordKey string) string {
+	if !study.Restricted {
+		return recordKey
+	}
+	key, _ := ParseRecordKey(recordKey)
+	for name, value := range key {
+		if !value.IsNull {
+			key[name] = db.Value{Raw: study.Name(value.Raw)}
+		}
+	}
+	named, err := RecordKey(nil, key)
+	if err != nil {
+		return exitcode.Redacted
+	}
+	return named
+}
+
 func ResultRoot(table, recordKey string, lastID int64) (string, error) {
 	return db.CanonicalJSON([]any{table, json.RawMessage(recordKey), lastID})
 }
@@ -76,13 +92,13 @@ func ParseResultRoot(root string) (table, recordKey string, lastID int64, err er
 	}
 	if !named || json.Unmarshal(parts[0], &table) != nil || table == "" || json.Unmarshal(parts[2], &lastID) != nil {
 		return "", "", 0, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
-			"result_inputs holds an input that is not the one of CONTRACT.md §3: "+root, "")
+			exitcode.Say("result_inputs holds an input that is not the one of CONTRACT.md §3: %s", root), "")
 	}
 	return table, string(parts[1]), lastID, nil
 }
 
-func invalidUTF8(what string) *exitcode.Error {
+func invalidUTF8(what exitcode.Text) *exitcode.Error {
 	return exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
-		what+" is not valid UTF-8",
+		exitcode.Say("%s is not valid UTF-8", what),
 		"record keys must be valid UTF-8 text")
 }

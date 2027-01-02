@@ -15,8 +15,12 @@ func ColligoStudy(t testing.TB, dump string) string {
 	t.Helper()
 	fixture := filepath.Join(repository(t), "testdata", "colligo")
 	dir := t.TempDir()
+	must(t, os.Chmod(dir, 0o700))
 	path := filepath.Join(dir, "study.db")
-	must(t, os.CopyFS(filepath.Join(dir, "ena"), os.DirFS(filepath.Join(fixture, "ena"))))
+	must(t, os.WriteFile(path, nil, 0o600))
+	for _, folder := range []string{"ena", "clinic"} {
+		must(t, os.CopyFS(filepath.Join(dir, folder), os.DirFS(filepath.Join(fixture, folder))))
+	}
 	statements, err := os.ReadFile(filepath.Join(fixture, dump))
 	must(t, err)
 	handle, err := sql.Open("sqlite", path)

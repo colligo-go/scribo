@@ -281,7 +281,8 @@ func TestIdentityRefusals(t *testing.T) {
 		exit       int
 		code, want string
 	}{
-		{"a restricted study", ingestSomalier(t, closed, oneAndTwo, right), 2, "restricted_study", "only in a study that Colligo records as public"},
+		{"a restricted study without its salt", ingestSomalier(t, closed, oneAndTwo, right), 2, "restricted_study", "this restricted study has no salt to make the ids of its samples"},
+		{"a public study that the user calls restricted", ingestSomalier(t, path, oneAndTwo, right, "--restricted"), 2, "restricted_study", "with a public one, leave --restricted out"},
 		{"no study of Colligo", ingestSomalier(t, alone, oneAndTwo, right), 2, "colligo_required", ""},
 		{"an unknown sample", ingestSomalier(t, path, "", somalierPairs(t, "1 9 0.01 9000")), 3, "unknown_sample", `somalier.pairs.tsv: no sample of the Colligo study has the accession or the id "SRR0000009"`},
 		{"an unknown sample in --groups", ingestSomalier(t, path, "SRR0000001,SRR1", right), 3, "unknown_sample", `--groups: no sample of the Colligo study has the accession or the id "SRR1"`},

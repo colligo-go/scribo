@@ -37,7 +37,7 @@ func TestKeyInUse(t *testing.T) {
 				return
 			}
 			domain, ok := err.(*exitcode.Error)
-			if !ok || domain.Status != exitcode.Database || domain.Code != "key_mismatch" || domain.Message != tt.want {
+			if !ok || domain.Status != exitcode.Database || domain.Code != "key_mismatch" || domain.Message.Shown() != tt.want {
 				t.Errorf("KeyInUse = %+v, want key_mismatch %q", err, tt.want)
 			}
 		})
@@ -83,8 +83,8 @@ func TestKey(t *testing.T) {
 			if domain.Status != exitcode.Database || domain.Code != tt.wantCode {
 				t.Errorf("status %d code %q, want %d %q", domain.Status, domain.Code, exitcode.Database, tt.wantCode)
 			}
-			if domain.Message != tt.wantMessage || domain.Context != tt.wantContext {
-				t.Errorf("message %q context %q, want %q and %q", domain.Message, domain.Context, tt.wantMessage, tt.wantContext)
+			if domain.Message.Shown() != tt.wantMessage || domain.Context.Shown() != tt.wantContext {
+				t.Errorf("message %q context %q, want %q and %q", domain.Message.Shown(), domain.Context.Shown(), tt.wantMessage, tt.wantContext)
 			}
 		})
 	}

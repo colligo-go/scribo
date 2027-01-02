@@ -3,10 +3,8 @@ package writer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -25,7 +23,7 @@ type Request struct {
 	Inputs      []Input
 	Rules       Rules
 	Mode        db.WriteMode
-	BusyTimeout int
+	Open        db.OpenOptions
 	Run         db.RunMeta
 }
 
@@ -44,9 +42,9 @@ type Batch struct {
 	MadeAt      time.Time
 	Rules       Rules
 	Mode        db.WriteMode
-	BusyTimeout int
+	Open        db.OpenOptions
 	Run         db.RunMeta
-	ColumnsHint string
+	ColumnsHint exitcode.Public
 }
 
 type Change struct {
@@ -85,7 +83,7 @@ func (r Request) batch() Batch {
 		Records:     []Record{{Key: r.Key, Values: r.Values, Inputs: r.Inputs}},
 		Rules:       r.Rules,
 		Mode:        r.Mode,
-		BusyTimeout: r.BusyTimeout,
+		Open:        r.Open,
 		Run:         r.Run,
 	}
 }
@@ -95,8 +93,8 @@ func DryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	return changes, exitcode.Interrupted(ctx, err)
 }
 
-func open(ctx context.Context, backend db.Backend, path string, busyTimeout int, warn func(exitcode.Warning)) error {
-	if err := backend.Open(ctx, path, db.OpenOptions{BusyTimeout: busyTimeout}); err != nil {
+func open(ctx context.Context, backend db.Backend, path string, options db.OpenOptions, warn func(exitcode.Warning)) error {
+	if err := backend.Open(ctx, path, options); err != nil {
 		return err
 	}
 	for _, warning := range backend.Warnings() {
@@ -155,9 +153,11 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 			return plan{}, inRecord(record, "", err)
 		}
 		if name, repeated := planned[recordKey]; repeated {
-			return plan{}, exitcode.New(exitcode.Data, exitcode.CodeDuplicateRecord,
-				fmt.Sprintf("%q and %q are the same record of %s", name, record.Name, batch.Table),
-				fmt.Sprintf("both are %s, and one would overwrite the other", recordKey))
+			return plan{}, &exitcode.Error{
+				Status: exitcode.Data, Code: exitcode.CodeDuplicateRecord,
+				Message: exitcode.Say("%q and %q are the same record of %s", exitcode.Name(name), exitcode.Name(record.Name), exitcode.Public(batch.Table)),
+				Context: exitcode.Say("both are %s, and one would overwrite the other", exitcode.Key(recordKey)),
+			}
 		}
 		planned[recordKey] = record.Name
 		p.records[i] = recordPlan{Record: record, key: canonicalKey, recordKey: recordKey}
@@ -175,7 +175,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 }
 
 func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(exitcode.Warning)) error {
-	if err := open(ctx, backend, batch.DB, batch.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, batch.DB, batch.Open, warn); err != nil {
 		return err
 	}
 	defer backend.Close()
@@ -213,12 +213,12 @@ func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(
 	return writeErr
 }
 
-func endRun(ctx context.Context, backend db.Backend, runID int64, writeErr error, written string, warn func(exitcode.Warning)) {
+func endRun(ctx context.Context, backend db.Backend, runID int64, writeErr error, written exitcode.Public, warn func(exitcode.Warning)) {
 	if writeErr != nil {
 		if endErr := backend.EndRun(ctx, runID, statusOf(writeErr)); endErr != nil {
 			warn(exitcode.Warning{
 				Code:    exitcode.CodeInternal,
-				Message: fmt.Sprintf("could not close run %d in tool_runs: %v", runID, endErr),
+				Message: exitcode.Say("could not close run %d in tool_runs: %v", runID, endErr),
 			})
 		}
 		return
@@ -226,14 +226,14 @@ func endRun(ctx context.Context, backend db.Backend, runID int64, writeErr error
 	if endErr := backend.EndRun(ctx, runID, exitcode.OK); endErr != nil {
 		warn(exitcode.Warning{
 			Code:    exitcode.CodeInternal,
-			Message: fmt.Sprintf("the write was committed, but run %d could not be closed in tool_runs: %v", runID, endErr),
-			Context: written + "; the run stays with ended_at NULL",
+			Message: exitcode.Say("the write was committed, but run %d could not be closed in tool_runs: %v", runID, endErr),
+			Context: exitcode.Say("%s; the run stays with ended_at NULL", written),
 		})
 	}
 }
 
 func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) ([]Change, error) {
-	if err := open(ctx, backend, req.DB, req.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return nil, err
 	}
 	defer backend.Close()
@@ -433,23 +433,23 @@ func reconciliation(ctx context.Context, tx db.Tx, table string, columns map[str
 }
 
 func reconciledWarning(table, recordKey string, changes []db.FieldChange, deleted bool) exitcode.Warning {
-	message := fmt.Sprintf("%s: record deleted outside Scribo; history reconciled", table)
+	message := exitcode.Say("%s: record deleted outside Scribo; history reconciled", exitcode.Public(table))
 	if !deleted {
 		fields := make([]string, len(changes))
 		for i, change := range changes {
 			fields[i] = change.Field
 		}
-		noun := "fields"
+		noun := exitcode.Public("fields")
 		if len(fields) == 1 {
 			noun = "field"
 		}
-		message = fmt.Sprintf("%s: %d %s changed outside Scribo: %s; history reconciled",
-			table, len(fields), noun, strings.Join(fields, ", "))
+		message = exitcode.Say("%s: %d %s changed outside Scribo: %s; history reconciled",
+			exitcode.Public(table), len(fields), noun, exitcode.List[exitcode.Public](fields))
 	}
 	return exitcode.Warning{
 		Code:    exitcode.CodeHistoryReconciled,
 		Message: message,
-		Context: "record " + recordKey,
+		Context: exitcode.Say("record %s", exitcode.Key(recordKey)),
 	}
 }
 
@@ -458,14 +458,14 @@ func reconciledRecordsWarning(table string, found []reconciledRecord) exitcode.W
 	for i, record := range found {
 		names[i] = record.record.Name
 	}
-	noun := "records"
+	noun := exitcode.Public("records")
 	if len(names) == 1 {
 		noun = "record"
 	}
 	return exitcode.Warning{
 		Code:    exitcode.CodeHistoryReconciled,
-		Message: fmt.Sprintf("%s: %d %s reconciled: %s", table, len(names), noun, strings.Join(names, ", ")),
-		Context: "changes made outside Scribo were found and recorded in the history",
+		Message: exitcode.Say("%s: %d %s reconciled: %s", exitcode.Public(table), len(names), noun, exitcode.List[exitcode.Name](names)),
+		Context: exitcode.Say("changes made outside Scribo were found and recorded in the history"),
 	}
 }
 
@@ -475,18 +475,18 @@ func inRecord(record Record, field string, err error) error {
 	}
 	where := describeKey(record.Key)
 	if field != "" {
-		where += fmt.Sprintf(", metric %q", field)
+		where = exitcode.Say("%s, metric %q", where, exitcode.Public(field))
 	}
 	return exitcode.In(where, err)
 }
 
-func describeKey(key db.Key) string {
+func describeKey(key db.Key) exitcode.Text {
 	names := sortedNames(key, nil)
-	parts := make([]string, len(names))
+	parts := make([]exitcode.Text, len(names))
 	for i, name := range names {
-		parts[i] = name + " " + key[name].Raw
+		parts[i] = exitcode.Say("%s %s", exitcode.Public(name), exitcode.Name(key[name].Raw))
 	}
-	return strings.Join(parts, ", ")
+	return exitcode.Join(parts, ", ")
 }
 
 func fieldNames(records []Record) []string {

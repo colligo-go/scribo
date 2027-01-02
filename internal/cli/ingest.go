@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/multiqc"
 	"github.com/colligo-go/scribo/internal/schema"
@@ -117,15 +115,14 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				}
 			}
 
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := options.warnings(command)
 			batch := writer.Batch{
 				DB:          options.db,
 				Table:       options.table,
 				Records:     ingestRecords(table, module != ""),
 				Rules:       chosenRules,
 				Mode:        db.ModeUpsert,
-				BusyTimeout: options.busyTimeout,
+				Open:        options.open,
 				Run:         runMeta(argvShape(command, args), ""),
 				ColumnsHint: regenerateHint,
 			}
@@ -136,14 +133,14 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				}
 				batch.SampleField, batch.MadeAt = schema.SampleColumn, info.ModTime()
 			}
-			if err := writer.UpsertMany(command.Context(), sqlite.New(), batch, warn); err != nil {
+			if err := writer.UpsertMany(command.Context(), options.backend, batch, warn); err != nil {
 				return err
 			}
 			if len(table.Skipped) > 0 {
 				warn(exitcode.Warning{
 					Code:    exitcode.CodeMetricsSkipped,
-					Message: fmt.Sprintf("%s: %d metrics left out: %s", options.table, len(table.Skipped), strings.Join(table.Skipped, ", ")),
-					Context: "their values are objects or lists, which have no column",
+					Message: exitcode.Say("%s: %d metrics left out: %s", exitcode.Public(options.table), len(table.Skipped), strings.Join(table.Skipped, ", ")),
+					Context: exitcode.Say("their values are objects or lists, which have no column"),
 				})
 			}
 			if unversioned != nil {

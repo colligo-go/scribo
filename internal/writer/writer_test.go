@@ -105,8 +105,8 @@ func requireInterrupted(t *testing.T, err error) {
 	if domain.Status != exitcode.System || domain.Code != exitcode.CodeInterrupted {
 		t.Errorf("status %d code %q, want %d %q", domain.Status, domain.Code, exitcode.System, exitcode.CodeInterrupted)
 	}
-	if domain.Context != "the transaction was rolled back; nothing was written" {
-		t.Errorf("context = %q", domain.Context)
+	if domain.Context.Shown() != "the transaction was rolled back; nothing was written" {
+		t.Errorf("context = %q", domain.Context.Shown())
 	}
 }
 

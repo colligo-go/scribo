@@ -25,11 +25,13 @@ scribo/
 │   ├── rules/              scribo.rules.toml and its checks
 │   ├── multiqc/            multiqc_data.json
 │   ├── identity/           the files of somalier and NGSCheckMate, against the declared individuals
+│   ├── place/              whether a restricted study is where nobody but its owner reaches it
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
 │   ├── exitcode/           statuses, typed codes and their messages
-│   └── imports_test.go     who may import whom
+│   ├── imports_test.go     who may import whom
+│   └── public_test.go      what a message may show of a restricted study
 ├── e2e/                    tests that run the compiled binary
 └── testdata/
 ```
@@ -51,8 +53,7 @@ type Backend interface {
 
     JournalMode() string
     Warnings() []exitcode.Warning
-    Classification(ctx context.Context) (string, error)
-    ColligoPresent(ctx context.Context) (bool, error)
+    Study() (Study, bool)
 
     TableExists(ctx context.Context, table string) (bool, error)
     Tables(ctx context.Context) ([]string, error)
@@ -70,7 +71,6 @@ type Backend interface {
     FastqsOf(ctx context.Context, accession string) ([]Fastq, error)
     FastqReads(ctx context.Context, roots []string) (map[string]Reads, error)
     RecordSignals(ctx context.Context, runID int64, signals []Signal) error
-    IsPublic(ctx context.Context) (bool, error)
     InvalidatedFiles(ctx context.Context) ([]InvalidFile, error)
     Edges(ctx context.Context) ([]InputEdge, error)
     EdgeHistory(ctx context.Context, table string, recordKeys []string) ([]RecordedEdge, error)
@@ -114,7 +114,7 @@ While a `Tx` is open, every method of the `Backend` returns an `internal` error,
 
 `Tx` does not embed `Backend`: a nested transaction does not exist in SQLite, and the narrow interface makes that impossible to write. The reads that feed the history — `SelectRow` and `ProjectedRow` — exist **only** on `Tx`, so that it is impossible to read them outside the transaction that writes. `ChangedSince` compares the same two states for `stale` (§9), outside it, and says only whether they differ.
 
-`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (the network-filesystem notice) and the command layer prints it. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
+`Open` takes the path of an existing database file, not a DSN: the DSN is built inside the SQLite backend. A `Backend` never writes to stderr; `Warnings()` returns what `Open` found (a network filesystem, or a restricted study where others reach it, §11) and the command layer prints it. `Study()` gives what the last `Open` learnt of the Colligo study, also after one that refused it and after `Close`, because the message of the error must know what it may name; it is `false` when nothing could be read. `Close` can fail after a reading, when an archive changed meanwhile (§3), so the reading commands return its error and give no answer.
 
 `BeginTx` opens `BEGIN IMMEDIATE` (`_txlock=immediate` in the DSN).
 
@@ -137,9 +137,17 @@ const (
 )
 
 type OpenOptions struct {
-    JournalMode string
-    BusyTimeout int
-    Restricted  bool
+    BusyTimeout              int
+    Restricted               bool
+    AllowSyncedPath          bool
+    AllowInsecurePermissions bool
+    Trace                    func(statement string, took time.Duration)
+    ReadOnly                 bool
+}
+
+type Study struct {
+    Present    bool
+    Restricted bool
 }
 
 type Column struct {
@@ -148,6 +156,7 @@ type Column struct {
     Affinity     string
     Nullable     bool
     Declared     bool
+    Collation    string
 }
 
 type Key    map[string]Value
@@ -240,6 +249,20 @@ type Baseline struct {
     Inode   int64
 }
 
+type Fastq struct {
+    Root   string
+    Path   string
+    Status string
+    PairID string
+}
+
+type InvalidFile struct {
+    Root      string
+    Reason    string
+    Path      string
+    Accession string
+}
+
 type Reads struct {
     Counted bool
     Reads   int64
@@ -257,17 +280,6 @@ type Signal struct {
     Signal string
     Source string
     Detail string
-}
-
-type Node struct {
-    ID     string
-    Kind   string
-    Reason string
-}
-
-type Edge struct {
-    From string
-    To   string
 }
 
 type HistoryRow struct {
@@ -309,8 +321,8 @@ Per `CONTRACT.md` §2: filesystem detection, PRAGMAs in the DSN with `_txlock=im
 
 Then:
 
-1. Read `study_meta` if it exists. A `restricted` classification turns on the regime of §11.
-2. A Colligo study is present when `samples`, `files` and `facts` all exist: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first feature that depends on Colligo, which reports unavailability instead of failing silently.
+1. `Open` reads the class and the salt of the study from `study_meta`. A database with `samples`, `files` and `facts` and without `study_meta` holds a study that says nothing of its class. A restricted one has to obey §11 before anything is written. When the journal mode of the file has to change, the study is read first, on a connection that leaves the mode as it is, so a refused one keeps every byte. One case is left: on a network filesystem that first look does not see a `-wal`, so a study whose class is only there is refused after SQLite has put the `-wal` into the file.
+2. A feature that depends on Colligo needs `samples`, `files` and `facts`, all three: a user's own table may have one of those names in a database Colligo never touched. They must then have every column that `CONTRACT.md` §3 says Scribo reads, or it is `contract_mismatch`. It is looked at once, by the first of these features, which reports unavailability instead of failing silently.
 
 ---
 
@@ -522,8 +534,8 @@ Every violation also generates a `suspect` signal in `input_signals`, with `sour
 
 `--input PATH`, repeatable. Each path becomes an `input_kind='file'` edge in `result_inputs`, one for each field the write names (`CONTRACT.md` §3):
 
-1. `FileAt(path)`: if the file is in Colligo's `files` with status `done` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there and reads no byte of the file. The row is looked up by the path relative to the directory of the database, as both are named and then with the symbolic links of both followed, and it counts only when the file there and the one given are the same file.
-2. Otherwise (no row, a status other than `done`, no baseline, or a `stat` that differs), it computes the BLAKE3 root in a single read, before the transaction, and warns with `input_unverified` and the reason. The warning comes once per file. A file whose `stat` changes while it is read is an `io_error` (exit 5): its root would stand for bytes that never existed together.
+1. `FileAt(path)`: if the file is in Colligo's `files` with status `done` or `adopted` and its `stat` matches the verification baseline (`CONTRACT.md` §3), it uses the `blake3_root` from there and reads no byte of the file. The row is looked up by the path relative to the directory of the database, as both are named and then with the symbolic links of both followed, and it counts only when the file there and the one given are the same file.
+2. Otherwise (no row, another status, no baseline, or a `stat` that differs), it computes the BLAKE3 root in a single read, before the transaction, and warns with `input_unverified` and the reason. The warning comes once per file. A file whose `stat` changes while it is read is an `io_error` (exit 5): its root would stand for bytes that never existed together.
 
 An input that does not exist, a directory or anything else that is not a regular file is `input_not_found` (exit 4); one that cannot be read is `permission_denied` (exit 5).
 
@@ -558,7 +570,7 @@ Exit code 0 if nothing is stale; 3 with `stale_results` and the number of record
 
 `--samplesheet PATH --template nfcore-rnaseq` also writes the samplesheet of the samples to run again: those of the invalidated files that the listed records reach, whatever the distance. Each sample gets every FASTQ Colligo holds for it that no other replaced, paired by `pair_id` and the `_1` or `_2` of the name (`CONTRACT.md` §3), one line per pair or per single file, the same bytes only once. The paths are absolute and `strandedness` is `auto`, since nothing in the study says it. An existing `PATH` needs `--overwrite`, and the file is written as `export --out` writes its own.
 
-A sample goes in only when running it again can clear its results. It is left out, with a `sheet_incomplete` warning that says why, when one of its FASTQs is not `done`, is invalidated itself (a withdrawn sample, a failed identity, the same bytes in doubt under another row), has no mate, has a path that leaves the directory of the database (`CONTRACT.md` §3), or has a name nf-core/rnaseq refuses. The pipeline takes pairs or single files for one sample, not both: with a pair, a single file is left out with the same warning. When no sample goes in, the file has only its header, so an older samplesheet never stays in its place, and nf-core/rnaseq refuses it.
+A sample goes in only when running it again can clear its results. It is left out, with a `sheet_incomplete` warning that says why, when one of its FASTQs is neither `done` nor `adopted`, is invalidated itself (a withdrawn sample, a failed identity, the same bytes in doubt under another row), has no mate, has a path that leaves the directory of the database (`CONTRACT.md` §3), or has a name nf-core/rnaseq refuses. The pipeline takes pairs or single files for one sample, not both: with a pair, a single file is left out with the same warning. When no sample goes in, the file has only its header, so an older samplesheet never stays in its place, and nf-core/rnaseq refuses it.
 
 ---
 
@@ -567,17 +579,19 @@ A sample goes in only when running it again can clear its results. It is left ou
 ### Global flags
 
 ```
---db             path of the database                 mandatory
---table          name of the table                    mandatory where indicated
---journal-mode   wal|delete                           optional, default detected
---busy-timeout   ms                                   optional, default 5000
---rules          path of scribo.rules.toml            optional
---quiet          suppresses non-essential stdout
---debug          logs SQL and timings on stderr       forbidden on a restricted database
---version        prints the version, the Git commit and the Go version, and exits
+--db                          path of the database                                     mandatory
+--table                       name of the table                                        mandatory where indicated
+--busy-timeout                milliseconds to wait for a lock                          optional, default 5000
+--restricted                  treats the study as restricted, also a public one        §11
+--allow-synced-path           accepts a restricted study in a synced folder            §11
+--allow-insecure-permissions  accepts a restricted study that others may use           §11
+--debug                       each SQL statement and its time, on stderr               refused in a restricted study
+--version                     the version, the Git commit and the Go version, and exits
 ```
 
 `scribo help exit-codes` prints the table of §12 with one line of meaning per code, for whoever writes a pipeline around Scribo. It is generated from one registry, `exitcode.Codes`, and a test keeps that registry and the `Typed codes:` list of §12 identical. `--version` prints `scribo <version> (commit <sha>, <go version>)` on stdout.
+
+`--debug` writes a line for each statement, `DEBUG 0.412 ms: SELECT …`, as SQLite gets it: with the names of tables and columns, and a `?` in the place of each value. The time is the one SQLite took, finding each row included, and not what Scribo does with the rows. It starts when the study is known and may be opened (§11), so the statements that open the database are not there. stdout and the exit status stay the same.
 
 A missing column or table gets a suggestion, compared without regard to case: `did you mean "rnaseq_qc"?` for the closest name within edit distance 2 (a tie goes to the alphabetically first); failing that, for the one name the given text is a prefix of (`rnaseq` → `rnaseq_qc`, but not when it is a prefix of two or more); otherwise the list of names, at most 20. A missing column is `column_not_found` with the columns of the table. A missing table is `table_not_found` with the list of data tables (reserved ones left out, at most 20), or `the database has no data table yet` when there is none; both end with `; scribo schema prints the CREATE TABLE of a new one`, which a near match (`did you mean`) leaves out. `Backend.Tables` lists every table; the command layer leaves out the reserved ones. The context of an error never names a command that does not exist yet.
 
@@ -606,7 +620,7 @@ scribo upsert --db DB --table T --batch PATH|- [--format csv|tsv|json] [--empty-
 
 `FIELD=VALUE` arguments are split at the first `=` and `--key` and `--null` are repeatable string flags that are never split on commas, so a value or a key such as `a,b` stays one value. A usage error (exit 1) is raised before the database is opened for: a missing `--db` or `--table`; neither `--key` nor `--sample`; an empty `--sample`; nothing to write; an argument without `=` or with an empty name; a field given twice, including `FIELD=1` with `--null FIELD`; a key field also written; a repeated key, `--key sample=S` with `--sample` included; `--insert-only` with `--update-only`; a `--busy-timeout` that is not positive. Success prints nothing.
 
-The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch`, `--quiet` or `--debug` yet; they arrive in later slices.
+The record key is the `record_key` of the canonical form of the key values (§7), so `replicate=01` and `replicate=1` name the same record. A table is refused with `reserved_table` (exit 2) when it is `tool_runs`, `result_inputs`, `input_signals` or one of Colligo's tables (`CONTRACT.md` §3 lists them), ends in `_history` or starts with `sqlite_`, compared without regard to case and whether or not Colligo has touched the database. `--dry-run` (§5) prints what the write would record and writes nothing; `--format tsv|json` chooses its output and is a usage error without `--dry-run`. There is no `--batch` yet.
 
 `--sample S` resolves an accession or an id through Colligo's `samples` table and adds the key `sample=<accession>`, the name the samplesheet and MultiQC know the sample by (`CONTRACT.md` §3), so naming a sample either way is one record. The match is exact: accessions differ by one digit, so there is no suggestion, only the number of samples and one accession as an example. A sample that is not there is `unknown_sample` (exit 3), and a database without a Colligo study is `colligo_required` (exit 2); neither writes anything.
 
@@ -738,7 +752,7 @@ Each name is resolved as `--sample` is, and each FASTQ to its root as in §9, `i
 - **A mismatch is taken back** by the same tool (`CONTRACT.md` §4), when every pair in its `detail` is in the new file, evaluated, and agrees with `--groups`: the signal is then `identity_confirmed`. A file that leaves one of them out takes nothing back, and says so with a `not_evaluated` warning. When it has another contradiction, the new `detail` keeps the old pairs beside the new ones. So importing a part of the study never clears what the whole of it showed. A sample that is given up, because nobody knows whose it is, leaves its line of `--groups`: the same file imported again then clears the good sample beside it.
 - **One transaction** has the last word of the tool on each FASTQ, read, and the new ones, written. There is one run for each import, also when there was nothing to store.
 - **Warnings**: an `identity_mismatch` for each pair that contradicts, and a `not_evaluated` for the pairs without enough data, for the samples of `--groups` that the file does not have, and for a file without pairs. The exit status is 0 with all of them: `scribo stale` and `colligo status --require-complete` are the ones that fail.
-- **Only in a public study**, as `outliers --signal`: `detail` says which samples are of one individual.
+- **In a restricted study** `detail` has the opaque id of the other sample (§11), and a mismatch is taken back by that id. Without the salt that makes the ids, every sample would have the same name and nothing could take a mismatch back, so it is `restricted_study`, exit 2: with `--restricted` in a public study, or in one that says nothing of its class.
 
 What a pair cannot show: two individuals swapped with all of their samples, as when each has only one, look as they should. Identical twins have one genotype and go in one line of `--groups`. A tumour that lost part of its genome can be below 0.8, which is what `--relatedness-min` is for. Past some hundreds of samples somalier leaves out the pairs that look unrelated and were not declared to it: `SOMALIER_REPORT_ALL_PAIRS=1` makes it write all, and there a mismatch may need it to be taken back.
 
@@ -790,19 +804,30 @@ Lists the records whose value of a numeric field is far from the values of the o
 
 - **The FASTQs behind a value** are the ones of the Colligo study that the current edges of the field reach (`CONTRACT.md` §3), through other results too, but not through a result that changed after it was used: the files behind it now are not those behind the value. An outlier with none, or whose value in the table is not the last one Scribo wrote, is listed and not marked, with an `outlier_unmarked` warning.
 - **All or none**: every mark goes in one transaction, in a run of its own, before the list is printed. With nothing to mark there is no run. The list is read first, at one moment and without writing, as without `--signal`.
-- **Only in a public study.** Without a Colligo study it is `colligo_required`, and in one whose `study_meta` does not record the classification `public` it is `restricted_study`, both exit 2 and before anything is read: `detail` holds the record key, and §11 is not built yet.
+- **It needs a Colligo study**: without one it is `colligo_required`, exit 2, before anything is read. In a restricted one, `record_key` and `group` have opaque ids (§11).
 - **A mark cannot be taken back.** The contract has no signal that does it. It warns and blocks nothing (`CONTRACT.md` §4); the same command again adds it again, and Colligo reads the last of each source.
 
 ---
 
-## 11. Restricted database
+## 11. Restricted study
 
-With a restricted `study_meta`, or `--restricted`:
+A Colligo study is restricted unless its `study_meta` says that it is `public` (`CONTRACT.md` §3): one that says nothing, or something else, is restricted. `--restricted` asks for the same in any database, also in one without a study.
 
-- `--debug` → error.
-- Permission `0600` expected; looser → error, `--allow-insecure-permissions` recorded.
-- Path in a synced folder → error, `--allow-synced-path`.
-- `detail` of signals and error messages use Colligo's opaque identifiers, never the real name.
+**The data keeps its names.** What a command was asked for goes to stdout as it is, in every study. What nobody asked for does not: stderr ends in the log of a pipeline and in the text of an issue, and Colligo reads `input_signals`. In a restricted study these have:
+
+- the opaque id of `CONTRACT.md` §3, the one that Colligo prints too, for a sample, for the value of a key field, for the group of `outliers --group-by`, and for a file below the directory of the database, by its path from there. A `record_key` keeps its fields and has an id for each value. In a key column that is `NOCASE` it is the id of the text that the history keeps, in capitals;
+- `[REDACTED]` for the rest of what the user typed or a file holds: a value, a note, any other file, a flag that does not exist;
+- the text itself for the names of tables and columns, for what Scribo counted, and for its own words. The code marks each of these parts as public (`exitcode.Public`). A part with no mark is hidden, so what somebody forgets to mark shows nothing.
+
+**An error from before the database is opened**, in the flags for instance, looks for the class when it has something to hide: it opens the database to read, for at most 200 ms. A database that is there and whose class cannot be read is taken for restricted, and its path is hidden too. A file that is no database holds no study.
+
+**Without a salt** of 32 bytes there is no id, and every name is `[REDACTED]`: a public study opened with `--restricted`, or one that says nothing of its class. The mark of `outliers` or of a rule is stored with no name in it. An import of identity is refused with `restricted_study`, since nothing could take its mismatches back (§10).
+
+**The place** is the one of `CONTRACT.md` §2. When others may use the database or its directory, the error is `insecure_permissions`, and in a synced folder it is `synced_path`. Both exit 5, before a byte of the file changes (§3 has the one exception), and do not name the place. `--allow-insecure-permissions` and `--allow-synced-path` go on all the same, with a warning of the same code, and `argv_shape` records the flag.
+
+**The files that Scribo writes** from it, with `export --out` and `stale --samplesheet`, are for their owner alone (`0600`), also when they replace one that others could read, and are refused in a synced folder without `--allow-synced-path`.
+
+**`--debug`** is refused with `restricted_study`, exit 2, before it writes a line: its statements have no value, and still tell what was done with the study, and when.
 
 ---
 
@@ -826,9 +851,11 @@ ERROR [<typed_code>]: <main message>
 
 Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `insecure_permissions`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
 
-New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3), `restricted_study` (a signal asked for in a study that is not recorded as public; exit 2) and the warnings `run_unchanged` (a run given to `diff` changed nothing in the table), `not_evaluated` (`outliers` and the imports of identity had too little to judge by), `outlier_unmarked` (`--signal` found no input to mark) and `identity_mismatch` (two samples are not what is declared of them, and the FASTQs of both were marked).
+New in Slice 5: `insecure_permissions` and `synced_path` (a restricted study is where others reach it, §11; exit 5, and a warning when a flag allows it).
+
+New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3), `restricted_study` (what a restricted study does not allow; exit 2) and the warnings `run_unchanged` (a run given to `diff` changed nothing in the table), `not_evaluated` (`outliers` and the imports of identity had too little to judge by), `outlier_unmarked` (`--signal` found no input to mark) and `identity_mismatch` (two samples are not what is declared of them, and the FASTQs of both were marked).
 
 New in Slice 2: `key_mismatch` and `no_unique_key` (the key is not exactly one unique key of the table, §4; exit 2), `interrupted` (a signal ended the command, §5; exit 5), `run_not_found` (`log --at run:N` for a run that wrote nothing in the table, and `diff` for one that cannot be compared; exit 3), the warning `tool_version_unknown` (§10, ingest), `file_exists` (`export --out` to a file that exists, without `--overwrite`; exit 4), `module_not_found` (`--module` names a module the MultiQC report does not have; exit 4) and the warning `metrics_skipped` (a MultiQC metric whose value is an object or a list was left out, §10).
 
@@ -871,8 +898,8 @@ Mandatory:
 - staleness: invalidating a file in Colligo's fixture makes stale exactly the records that reach it, including by `result → result` chain; a used result edited or deleted with `sqlite3` makes stale what was built on it
 - `stale --samplesheet` generates a valid samplesheet with only the affected samples
 - `diff`: one planted change of each cause, each attributed correctly, and only the one with no cause exits with 3; a run that repeats every value, one that changes only the inputs, and one from before `declares`; ids that do not follow the numbers of the runs
-- `outliers`: a planted sample with a high `z` detected and its FASTQs marked; a small group and zero MAD not evaluated; a mark refused in a restricted study
+- `outliers`: a planted sample with a high `z` detected and its FASTQs marked; a small group and zero MAD not evaluated; a mark of a restricted study in its opaque ids
 - `ingest multiqc` of two real reports, `testdata/multiqc/`: MultiQC 1.30 over its own test data, and the one of a run of nf-core/rnaseq
 - identity: a swapped pair marks both samples and makes their results stale, and the corrected file takes the marks back; a file without that pair, or with too little data on it, and another tool do not; imports at the same time neither
-- restricted: `--debug` refused; loose permission refused; `detail` without a real name
-- leakage: sentinel in path and value absent from `argv_shape`, from `detail` and from all output
+- restricted: no sample, file or value on stderr, in `argv_shape` nor in `detail`, whatever the error; the ids are the ones of Colligo; a signal is the one of a public study in its ids, and a mismatch is taken back by them; a study that others reach is refused with every byte as it was; `--debug` refused
+- leakage: a path and a value of the arguments absent from `argv_shape` in any study

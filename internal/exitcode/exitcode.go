@@ -54,6 +54,7 @@ const (
 	CodeInvalidFormat      = "invalid_format"
 	CodeBatchFailed        = "batch_failed"
 	CodeSyncedPath         = "synced_path"
+	CodeInsecurePerms      = "insecure_permissions"
 	CodeRunNotFound        = "run_not_found"
 	CodeToolVersionUnknown = "tool_version_unknown"
 	CodeFileExists         = "file_exists"
@@ -71,38 +72,38 @@ const (
 type Error struct {
 	Status  int
 	Code    string
-	Message string
-	Context string
+	Message Text
+	Context Text
 }
 
-func New(status int, code, message, context string) *Error {
-	return &Error{Status: status, Code: code, Message: message, Context: context}
+func New(status int, code string, message Text, context Public) *Error {
+	return &Error{Status: status, Code: code, Message: message, Context: Say("%s", context)}
 }
 
 func (e *Error) Error() string {
-	return e.Message
+	return e.Message.String()
 }
 
-func (e *Error) Format() string {
-	return formatted("ERROR", e.Code, e.Message, e.Context)
+func (e *Error) Format(write func(Text) string) string {
+	return formatted("ERROR", e.Code, write(e.Message), write(e.Context))
 }
 
-func In(where string, err error) error {
+func In(where any, err error) error {
 	var domain *Error
 	if !errors.As(err, &domain) {
 		return err
 	}
-	return New(domain.Status, domain.Code, where+": "+domain.Message, domain.Context)
+	return &Error{Status: domain.Status, Code: domain.Code, Message: Say("%s: %s", where, domain.Message), Context: domain.Context}
 }
 
 type Warning struct {
 	Code    string
-	Message string
-	Context string
+	Message Text
+	Context Text
 }
 
-func (w Warning) Format() string {
-	return formatted("WARNING", w.Code, w.Message, w.Context)
+func (w Warning) Format(write func(Text) string) string {
+	return formatted("WARNING", w.Code, write(w.Message), write(w.Context))
 }
 
 func formatted(kind, code, message, context string) string {

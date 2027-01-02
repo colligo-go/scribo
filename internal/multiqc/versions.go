@@ -1,7 +1,6 @@
 package multiqc
 
 import (
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -20,7 +19,7 @@ func ReadSoftwareVersions(r io.Reader) (SoftwareVersions, error) {
 		return nil, err
 	}
 	if !utf8.Valid(content) {
-		return nil, invalidVersions("it is not UTF-8 text")
+		return nil, invalidVersions(exitcode.Say("it is not UTF-8 text"))
 	}
 	var header []string
 	versions := SoftwareVersions{}
@@ -35,14 +34,14 @@ func ReadSoftwareVersions(r io.Reader) (SoftwareVersions, error) {
 			continue
 		}
 		if len(cells) != len(header) {
-			return nil, invalidVersions(fmt.Sprintf("line %d has %d cells and the header has %d", number, len(cells), len(header)))
+			return nil, invalidVersions(exitcode.Say("line %d has %d cells and the header has %d", number, len(cells), len(header)))
 		}
 		for i := 1; i < len(cells); i++ {
 			versions.add(header[i], cells[i])
 		}
 	}
 	if len(header) == 0 || header[0] != "sample" {
-		return nil, invalidVersions("its header does not start with Sample")
+		return nil, invalidVersions(exitcode.Say("its header does not start with Sample"))
 	}
 	return versions, nil
 }
@@ -70,6 +69,6 @@ func softwareName(name string) string {
 	return nameSeparators.Replace(strings.ToLower(name))
 }
 
-func invalidVersions(message string) *exitcode.Error {
-	return exitcode.New(exitcode.File, exitcode.CodeInvalidFormat, SoftwareVersionsFile+": "+message, "")
+func invalidVersions(message exitcode.Text) *exitcode.Error {
+	return exitcode.New(exitcode.File, exitcode.CodeInvalidFormat, exitcode.Say("%s: %s", exitcode.Public(SoftwareVersionsFile), message), "")
 }

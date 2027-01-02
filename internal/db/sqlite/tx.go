@@ -66,7 +66,7 @@ func columnIndex(columns []db.Column) map[string]db.Column {
 
 func columnNotFound(table, name string) *exitcode.Error {
 	return exitcode.New(exitcode.Database, exitcode.CodeColumnNotFound,
-		fmt.Sprintf("column %s does not exist in %s", name, table), "")
+		exitcode.Say("column %s does not exist in %s", name, exitcode.Public(table)), "")
 }
 
 func sortedKeyNames(key db.Key) []string {
@@ -80,7 +80,7 @@ func sortedKeyNames(key db.Key) []string {
 
 func keyPredicate(table string, byName map[string]db.Column, key db.Key) (string, []any, error) {
 	if len(key) == 0 {
-		return "", nil, exitcode.New(exitcode.System, exitcode.CodeInternal, "empty record key", "")
+		return "", nil, exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("empty record key"), "")
 	}
 	var terms []string
 	var args []any
@@ -163,7 +163,7 @@ func selectRow(ctx context.Context, q querier, columns []db.Column, table string
 		return found, true, nil
 	default:
 		return nil, false, exitcode.New(exitcode.Data, exitcode.CodeAmbiguousKey,
-			fmt.Sprintf("more than one record of %s matches the key", table),
+			exitcode.Say("more than one record of %s matches the key", exitcode.Public(table)),
 			"declare the key columns UNIQUE")
 	}
 }
@@ -202,11 +202,11 @@ func (t *Tx) upsert(ctx context.Context, table string, key db.Key, values db.Val
 	}
 	if found && mode == db.ModeInsertOnly {
 		return nil, exitcode.New(exitcode.Data, exitcode.CodeKeyAlreadyExists,
-			fmt.Sprintf("a record of %s with this key already exists", table), "drop --insert-only to update it")
+			exitcode.Say("a record of %s with this key already exists", exitcode.Public(table)), "drop --insert-only to update it")
 	}
 	if !found && mode == db.ModeUpdateOnly {
 		return nil, exitcode.New(exitcode.Data, exitcode.CodeKeyNotFound,
-			fmt.Sprintf("no record of %s has this key", table), "drop --update-only to create it")
+			exitcode.Say("no record of %s has this key", exitcode.Public(table)), "drop --update-only to create it")
 	}
 
 	bound := make(map[string]any, len(fields))
@@ -234,7 +234,7 @@ func (t *Tx) upsert(ctx context.Context, table string, key db.Key, values db.Val
 	}
 	if !ok {
 		return nil, exitcode.New(exitcode.System, exitcode.CodeInternal,
-			"the record is missing right after its write", "")
+			exitcode.Say("the record is missing right after its write"), "")
 	}
 
 	var changes []db.FieldChange
@@ -278,7 +278,7 @@ func (t *Tx) update(ctx context.Context, table string, byName map[string]db.Colu
 	}
 	if affected != 1 {
 		return exitcode.New(exitcode.System, exitcode.CodeInternal,
-			fmt.Sprintf("an update of %s changed %d rows, expected 1", table, affected), "")
+			exitcode.Say("an update of %s changed %d rows, expected 1", exitcode.Public(table), affected), "")
 	}
 	return nil
 }

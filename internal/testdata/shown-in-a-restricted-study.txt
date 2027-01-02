@@ -1,0 +1,94 @@
+cli/diff.go nondeterministicError: db.VersionColumn
+cli/flags.go usageFor: "run 'scribo " + command + " --help' for usage"
+cli/ingest.go newIngestMultiQCCommand: options.table
+cli/inputs.go parseInputs: declaration.flag
+cli/log.go newLogCommand: label
+cli/log.go newLogCommand: name
+cli/read.go parseRead: formats
+cli/root.go commandLine: "flag needs an argument: --" + missing.GetFlag().Name
+cli/root.go commandLine: "invalid argument " + exitcode.Redacted + " for --" + invalid.GetFlag().Name
+cli/root.go commandLine: said.Text
+cli/stale.go checkStale: rnaseq
+cli/toolversion.go completeVersions: multiqc.SoftwareVersionsFile
+db/coerce.go Coerce: column.DeclaredType
+db/coerce.go Coerce: column.Name
+db/coerce.go notANumber: column.Affinity
+db/coerce.go notANumber: column.Name
+db/render.go Render: fmt.Sprintf("%T", x)
+db/sqlite/colligo.go colligoPresent: name
+db/sqlite/colligo.go colligoPresent: table
+db/sqlite/colligo.go fastqReads: root
+db/sqlite/contract.go checkTables: difference
+db/sqlite/contract.go checkTables: document
+db/sqlite/contract.go checkTables: table.Name
+db/sqlite/errors.go reported: fmt.Sprintf("%s (%d)", phrase, err.Code())
+db/sqlite/errors.go reported: said.Text
+db/sqlite/open.go verifyPragmas: got
+db/sqlite/open.go verifyPragmas: name
+db/sqlite/open.go verifyPragmas: want
+db/sqlite/sqlite.go resolveAccess: filesystem.Name
+db/sqlite/tx.go columnNotFound: table
+db/sqlite/tx.go selectRow: table
+db/sqlite/tx.go update: table
+db/sqlite/tx.go upsert: table
+exitcode/text.go Join: strings.Join(formats, string(separator))
+exitcode/text.go textOf: system.Error()
+history/recordkey.go RecordKey: name
+identity/judge.go Describe: j.Amount
+identity/judge.go Describe: j.Measure
+identity/judge.go Describe: number(pair.Amount)
+identity/judge.go Describe: number(pair.Measure)
+identity/judge.go Describe: said
+identity/read.go ReadSomalier: column
+identity/read.go ReadSomalier: fmt.Sprintf("fewer than %d sites in common or no relatedness", minSites)
+identity/read.go add: c.Amount
+identity/read.go add: c.Measure
+multiqc/versions.go invalidVersions: SoftwareVersionsFile
+provenance/inputs.go whyUnverified: "its status in Colligo is " + file.Status
+reader/diff.go diff: field
+reader/diff.go requireSuccessOf: table
+reader/diff.go stateAfter: table
+reader/log.go log: req.Table
+reader/outliers.go describe: req.GroupBy
+reader/outliers.go describe: req.Table
+reader/outliers.go groupsOf: req.Field
+reader/outliers.go outliers: req.Field
+reader/query.go queryWithStaleness: req.Table
+reader/query.go queryWithStaleness: staleColumn
+reader/samplesheet.go sheetLines: read[1]
+reader/samplesheet.go unusable: fastq.Status
+reader/samplesheet.go unusable: file.Reason
+rules/check.go Evaluate: r.Other
+rules/check.go notANumber: field
+schema/schema.go refuseCollisions: noun
+validate/key.go Key: "unique keys: " + formatKeys(uniqueKeys)
+validate/key.go Key: closest
+validate/key.go Key: strings.Join(problems, "; ")
+validate/key.go Key: table
+validate/key.go KeyInUse: given
+validate/key.go KeyInUse: table
+validate/key.go KeyInUse: used
+validate/suggest.go suggestFrom: fmt.Sprintf("did you mean %q?", best)
+validate/suggest.go suggestFrom: label + ": " + strings.Join(sorted, ", ")
+validate/table.go AllColumns: table
+validate/table.go CanonicalKey: column.DeclaredType
+validate/table.go CanonicalKey: name
+validate/table.go Columns: table
+validate/where.go comparison: column.Name
+validate/where.go comparison: op.String()
+writer/inputs.go planResult: table
+writer/inputs.go requireResult: input.table
+writer/rules.go checkColumns: field
+writer/rules.go checkColumns: rule.Table
+writer/rules.go conclude: missing.rule.Check
+writer/rules.go describe: v.rule.Check
+writer/rules.go describe: v.rule.Field
+writer/rules.go describe: v.rule.Input
+writer/rules.go describe: v.rule.Other
+writer/rules.go planRules: batch.Table
+writer/writer.go describeKey: name
+writer/writer.go inRecord: field
+writer/writer.go prepare: batch.Table
+writer/writer.go reconciledRecordsWarning: table
+writer/writer.go reconciledWarning: fields
+writer/writer.go reconciledWarning: table

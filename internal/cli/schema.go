@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 
@@ -83,7 +82,7 @@ func buildSchema(command *cobra.Command, table, fromTSV, fromMultiQC, module str
 	}
 	if validate.Reserved(table) {
 		return db.TableDefinition{}, exitcode.New(exitcode.Database, exitcode.CodeReservedTable,
-			fmt.Sprintf("%s is a reserved table", table), "Scribo and Colligo keep this name for themselves; a data table needs another one")
+			exitcode.Say("%s is a reserved table", table), "Scribo and Colligo keep this name for themselves; a data table needs another one")
 	}
 
 	if fromMultiQC != "" {
@@ -169,10 +168,10 @@ func readError(err error, path string) error {
 func inputError(err error, path string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound, fmt.Sprintf("%s does not exist", path), "")
+		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound, exitcode.Say("%s does not exist", path), "")
 	case errors.Is(err, fs.ErrPermission):
 		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
-			fmt.Sprintf("cannot read %s: permission denied", path), "")
+			exitcode.Say("cannot read %s: permission denied", path), "")
 	}
-	return exitcode.New(exitcode.System, exitcode.CodeIOError, fmt.Sprintf("cannot read %s: %v", path, err), "")
+	return exitcode.New(exitcode.System, exitcode.CodeIOError, exitcode.Say("cannot read %s: %v", path, err), "")
 }

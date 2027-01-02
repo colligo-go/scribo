@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -11,9 +10,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func usageFor(command, format string, args ...any) *exitcode.Error {
+func usageFor(command string, format exitcode.Public, args ...any) *exitcode.Error {
 	return exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-		fmt.Sprintf(format, args...), fmt.Sprintf("run 'scribo %s --help' for usage", command))
+		exitcode.Say(format, args...), exitcode.Public("run 'scribo "+command+" --help' for usage"))
 }
 
 func splitAssignment(text string) (string, string, bool) {
@@ -34,7 +33,7 @@ func requireDatabase(options *globalOptions, command string) error {
 	if options.db == "" {
 		return usageFor(command, "--db is required")
 	}
-	if options.busyTimeout <= 0 {
+	if options.open.BusyTimeout <= 0 {
 		return usageFor(command, "--busy-timeout must be greater than zero")
 	}
 	return nil

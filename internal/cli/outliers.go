@@ -3,12 +3,9 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
-	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/writer"
 	"github.com/spf13/cobra"
@@ -50,10 +47,11 @@ A group with fewer than 8 values, or with the same value in more than half of
 them, is not evaluated, with a not_evaluated warning. NULL is not a value.
 
 --signal marks the FASTQs behind each outlier as suspect, for colligo status
-to show. It needs the database of a Colligo study that is not restricted, and
-the value must be linked to its FASTQs, by --input or --map-sample colligo.
-A mark warns and blocks nothing, and it cannot be taken back: look at the
-list without --signal first.
+to show. It needs the database of a Colligo study, and the value must be
+linked to its FASTQs, by --input or --map-sample colligo. A mark warns and
+blocks nothing, and it cannot be taken back: look at the list without --signal
+first. In a restricted study the mark has the opaque ids of the record and of
+its group, not their names.
 
 The exit status is 0 with or without outliers. Without --signal, outliers
 never writes to the database.`,
@@ -64,15 +62,14 @@ never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
-			result, err := reader.Outliers(command.Context(), sqlite.New(), request, warn)
+			warn := options.warnings(command)
+			result, err := reader.Outliers(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
 			if len(result.Signals) > 0 {
-				err := writer.Signal(command.Context(), sqlite.New(), writer.SignalRequest{
-					DB: options.db, Signals: result.Signals, BusyTimeout: options.busyTimeout, Run: runMeta(argvShape(command, args), ""),
+				err := writer.Signal(command.Context(), options.backend, writer.SignalRequest{
+					DB: options.db, Signals: result.Signals, Open: options.open, Run: runMeta(argvShape(command, args), ""),
 				}, warn)
 				if err != nil {
 					return err
@@ -117,7 +114,7 @@ func parseOutliers(command *cobra.Command, options *globalOptions, flags *outlie
 	}
 	return reader.OutliersRequest{
 		DB: options.db, Table: options.table, Field: flags.field, GroupBy: flags.groupBy, Limit: limit,
-		Signals: flags.signal, BusyTimeout: options.busyTimeout,
+		Signals: flags.signal, Open: options.open,
 	}, nil
 }
 

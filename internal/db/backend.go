@@ -12,6 +12,18 @@ type OpenOptions struct {
 	// BusyTimeout is in milliseconds, and zero means 5000.
 	BusyTimeout int
 
+	// Restricted takes the study for restricted, whatever the database says.
+	Restricted bool
+
+	// AllowSyncedPath and AllowInsecurePermissions open a restricted study where
+	// CONTRACT.md §2 refuses it, with a warning.
+	AllowSyncedPath          bool
+	AllowInsecurePermissions bool
+
+	// Trace is told of each statement, without its values, and of the time it
+	// took. A restricted study is not opened with one.
+	Trace func(statement string, took time.Duration)
+
 	// ReadOnly makes every read until Close see the database at one moment, and
 	// a write an internal error.
 	ReadOnly bool
@@ -240,6 +252,10 @@ type Backend interface {
 
 	Warnings() []exitcode.Warning
 
+	// Study is what the last Open read, also one that failed after that and
+	// after Close, and false when it could not read it.
+	Study() (Study, bool)
+
 	// TableExists compares the exact spelling, which SQLite does not: the name
 	// is part of the history table and of the root of a result.
 	TableExists(ctx context.Context, table string) (bool, error)
@@ -266,9 +282,6 @@ type Backend interface {
 	// ResolveSample returns the accession, never the id: a result names its
 	// sample by the accession.
 	ResolveSample(ctx context.Context, ref string) (string, error)
-
-	// IsPublic is false for a study that does not say that it is public.
-	IsPublic(ctx context.Context) (bool, error)
 
 	// FileAt takes a path relative to the directory of the database, with "/"
 	// as the separator.

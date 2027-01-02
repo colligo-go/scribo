@@ -2,7 +2,6 @@ package writer
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,8 +70,8 @@ func rootOf(ctx context.Context, backend db.Backend, database, path string, warn
 	if err == nil && file.Unverified != "" {
 		warn(exitcode.Warning{
 			Code:    exitcode.CodeInputUnverified,
-			Message: fmt.Sprintf("input %s is not under custody: %s", path, file.Unverified),
-			Context: "its root was computed from the bytes; Colligo will not tell when they change",
+			Message: exitcode.Say("input %s is not under custody: %s", exitcode.Path(path), file.Unverified),
+			Context: exitcode.Say("its root was computed from the bytes; Colligo will not tell when they change"),
 		})
 	}
 	return file.Root, err
@@ -83,9 +82,9 @@ func fastqsOf(ctx context.Context, backend db.Backend, accession string) ([]db.F
 	return slices.DeleteFunc(fastqs, func(fastq db.Fastq) bool { return fastq.Root == "" }), err
 }
 
-func pathsOf(database string, fastqs []db.Fastq, madeAt time.Time, otherwise string) ([]string, error) {
+func pathsOf(database string, fastqs []db.Fastq, madeAt time.Time, otherwise exitcode.Public) ([]string, error) {
 	if len(fastqs) == 0 {
-		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound, "Colligo holds no FASTQ of this sample", otherwise)
+		return nil, exitcode.New(exitcode.File, exitcode.CodeInputNotFound, exitcode.Say("Colligo holds no FASTQ of this sample"), otherwise)
 	}
 	paths := make([]string, len(fastqs))
 	for i, fastq := range fastqs {
@@ -93,7 +92,7 @@ func pathsOf(database string, fastqs []db.Fastq, madeAt time.Time, otherwise str
 		info, err := os.Stat(paths[i])
 		if err == nil && info.ModTime().After(madeAt) {
 			return nil, exitcode.New(exitcode.Data, exitcode.CodeStaleResults,
-				fmt.Sprintf("%s is newer than the results, so they were made from another file", paths[i]),
+				exitcode.Say("%s is newer than the results, so they were made from another file", exitcode.Path(paths[i])),
 				"run the pipeline again on the new file")
 		}
 	}
@@ -120,7 +119,7 @@ func planResult(ctx context.Context, backend db.Backend, table, recordKey string
 	}
 	if input.Result.Table == table && used.RecordKey == recordKey {
 		return inputPlan{}, exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-			fmt.Sprintf("record %s of %s cannot be an input of itself", recordKey, table),
+			exitcode.Say("record %s of %s cannot be an input of itself", exitcode.Key(recordKey), exitcode.Public(table)),
 			"every write to it would make it stale")
 	}
 	return inputPlan{
@@ -138,7 +137,7 @@ func requireResult(ctx context.Context, tx db.Tx, input inputPlan) error {
 	_, found, err := tx.SelectRow(ctx, input.table, input.result.key, nil)
 	if err == nil && !found {
 		return exitcode.New(exitcode.Data, exitcode.CodeKeyNotFound,
-			fmt.Sprintf("input result %s of %s does not exist", input.result.recordKey, input.table), "")
+			exitcode.Say("input result %s of %s does not exist", exitcode.Key(input.result.recordKey), exitcode.Public(input.table)), "")
 	}
 	return err
 }

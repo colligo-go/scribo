@@ -53,7 +53,6 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 		"FileAt":               func() error { _, _, err := backend.FileAt(gone, "a.bam"); return err },
 		"FastqsOf":             func() error { _, err := backend.FastqsOf(gone, "SRR0000001"); return err },
 		"FastqReads":           func() error { _, err := backend.FastqReads(gone, []string{"a"}); return err },
-		"IsPublic":             func() error { _, err := backend.IsPublic(gone); return err },
 		"InvalidatedFiles":     func() error { _, err := backend.InvalidatedFiles(gone); return err },
 		"Edges":                func() error { _, err := backend.Edges(gone); return err },
 		"ChangedSince":         func() error { _, err := backend.ChangedSince(gone, nil, "rnaseq_qc", "[]", 0); return err },
@@ -74,7 +73,7 @@ func TestEveryBackendMethodReturnsTheCancellation(t *testing.T) {
 	methods := reflect.TypeFor[db.Backend]()
 	for i := range methods.NumMethod() {
 		name := methods.Method(i).Name
-		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings"}, name) {
+		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings", "Study"}, name) {
 			continue
 		}
 		call, ok := calls[name]

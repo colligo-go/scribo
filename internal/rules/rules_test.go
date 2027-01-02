@@ -2,6 +2,7 @@ package rules
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -102,15 +103,20 @@ func TestParseRefusals(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := Parse([]byte(tt.content))
 			var domain *exitcode.Error
-			if !errors.As(err, &domain) || domain.Status != exitcode.File || domain.Code != "invalid_rules" || !strings.Contains(domain.Message, tt.want) {
+			if !errors.As(err, &domain) || domain.Status != exitcode.File || domain.Code != "invalid_rules" || !strings.Contains(domain.Message.Shown(), tt.want) {
 				t.Errorf("error = %v, want invalid_rules with %q", err, tt.want)
 			}
 		})
 	}
 }
 
+func told(outcome Outcome) string {
+	return fmt.Sprintf("violated %t, below %t, value %q, limit %q, unavailable %q",
+		outcome.Violated, outcome.Below, outcome.Value, outcome.Limit, outcome.Unavailable.Shown())
+}
+
 func TestEvaluate(t *testing.T) {
-	inputs := Inputs{Reads: 80, Bases: 4000}
+	inputs, noFastq := Inputs{Reads: 80, Bases: 4000}, exitcode.Say("no FASTQ")
 	null := db.Value{IsNull: true}
 	tests := []struct {
 		name, check, value string
@@ -122,14 +128,14 @@ func TestEvaluate(t *testing.T) {
 		{"above the reads", "a <= input.reads", "81", null, inputs, Outcome{Violated: true, Value: "81", Limit: "80"}},
 		{"bases", "a <= input.bases", "81", null, inputs, Outcome{Value: "81", Limit: "4000"}},
 		{"above the bases", "a <= input.bases", "4000.5", null, inputs, Outcome{Violated: true, Value: "4000.5", Limit: "4000"}},
-		{"no inputs", "a <= input.reads", "1", null, Inputs{Unavailable: "no FASTQ"}, Outcome{Unavailable: "no FASTQ"}},
+		{"no inputs", "a <= input.reads", "1", null, Inputs{Unavailable: noFastq}, Outcome{Unavailable: noFastq}},
 		{"another field", "a <= b", "3", db.Value{Raw: "10"}, inputs, Outcome{Value: "3", Limit: "10"}},
 		{"above another field", "a <= b", "10", db.Value{Raw: "9.5"}, inputs, Outcome{Violated: true, Value: "10", Limit: "9.5"}},
 		{"beyond a float", "a <= b", "9007199254740993", db.Value{Raw: "9007199254740992"}, inputs, Outcome{Violated: true, Value: "9007199254740993", Limit: "9007199254740992"}},
-		{"the other is NULL", "a <= b", "1", null, inputs, Outcome{Unavailable: "b is NULL"}},
-		{"the other is text", "a <= b", "1", db.Value{Raw: "NA"}, inputs, Outcome{Unavailable: "b does not hold a number"}},
-		{"text", "a <= b", "NA", db.Value{Raw: "1"}, inputs, Outcome{Unavailable: "a does not hold a number"}},
-		{"infinite", "a <= b", "+Inf", db.Value{Raw: "1"}, inputs, Outcome{Unavailable: "a does not hold a number"}},
+		{"the other is NULL", "a <= b", "1", null, inputs, Outcome{Unavailable: exitcode.Say("b is NULL")}},
+		{"the other is text", "a <= b", "1", db.Value{Raw: "NA"}, inputs, Outcome{Unavailable: exitcode.Say("b does not hold a number")}},
+		{"text", "a <= b", "NA", db.Value{Raw: "1"}, inputs, Outcome{Unavailable: exitcode.Say("a does not hold a number")}},
+		{"infinite", "a <= b", "+Inf", db.Value{Raw: "1"}, inputs, Outcome{Unavailable: exitcode.Say("a does not hold a number")}},
 		{"lowest", "a in [0.1, 100]", "0.1", null, inputs, Outcome{Value: "0.1", Limit: "100"}},
 		{"highest", "a in [0, 100]", "100", null, inputs, Outcome{Value: "100", Limit: "100"}},
 		{"below", "a in [0, 100]", "-0.5", null, inputs, Outcome{Violated: true, Below: true, Value: "-0.5", Limit: "0"}},
@@ -141,11 +147,11 @@ func TestEvaluate(t *testing.T) {
 			if problem != "" {
 				t.Fatal(problem)
 			}
-			if got := rule.Evaluate(db.Row{"a": {Raw: tt.value}, "b": tt.other}, tt.inputs); got != tt.want {
-				t.Errorf("Evaluate = %+v, want %+v", got, tt.want)
+			if got := told(rule.Evaluate(db.Row{"a": {Raw: tt.value}, "b": tt.other}, tt.inputs)); got != told(tt.want) {
+				t.Errorf("Evaluate = %s, want %s", got, told(tt.want))
 			}
-			if got := rule.Evaluate(db.Row{"a": null, "b": tt.other}, tt.inputs); got != (Outcome{}) {
-				t.Errorf("Evaluate of a NULL = %+v, want nothing to say", got)
+			if got := told(rule.Evaluate(db.Row{"a": null, "b": tt.other}, tt.inputs)); got != told(Outcome{}) {
+				t.Errorf("Evaluate of a NULL = %s, want nothing to say", got)
 			}
 		})
 	}

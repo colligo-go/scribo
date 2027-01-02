@@ -1,6 +1,6 @@
 package db
 
-const ContractVersion = 4
+const ContractVersion = 5
 
 const ToolRunsDDL = `CREATE TABLE IF NOT EXISTS tool_runs (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,4 +65,10 @@ var ColligoColumns = map[string][]string{
 	"files": {"blake3_root", "path", "sample_id", "format", "pair_id", "status",
 		"verified_size", "verified_mtime", "verified_inode"},
 	"facts": {"root", "kind", "extractor_version", "value", "extracted_at"},
+}
+
+// UnderCustody is true for the statuses of CONTRACT.md §3 whose root stands for
+// the bytes of the file, while its stat is the one of the baseline.
+func UnderCustody(status string) bool {
+	return status == "done" || status == "adopted"
 }

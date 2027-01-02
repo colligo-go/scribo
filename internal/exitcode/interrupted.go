@@ -7,5 +7,5 @@ func Interrupted(ctx context.Context, err error) error {
 		return err
 	}
 	return New(System, CodeInterrupted,
-		"interrupted by a signal", "the transaction was rolled back; nothing was written")
+		Say("interrupted by a signal"), "the transaction was rolled back; nothing was written")
 }

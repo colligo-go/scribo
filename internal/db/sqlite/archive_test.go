@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -49,17 +50,17 @@ func execAt(t *testing.T, path, journalMode, statements string) {
 
 func filesIn(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	files := map[string]string{}
+	err := fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		files[name] = string(content)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	files := map[string]string{}
-	for _, entry := range entries {
-		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[entry.Name()] = string(content)
 	}
 	return files
 }
@@ -281,8 +282,8 @@ func TestOpenToReadAFolder(t *testing.T) {
 	err := backend.Open(context.Background(), folder, db.OpenOptions{ReadOnly: true})
 
 	domain := requireCode(t, err, exitcode.System, "io_error")
-	if !strings.Contains(domain.Message, "is a directory") {
-		t.Errorf("message %q does not say that it is a directory", domain.Message)
+	if !strings.Contains(domain.Message.Shown(), "is a directory") {
+		t.Errorf("message %q does not say that it is a directory", domain.Message.Shown())
 	}
 }
 

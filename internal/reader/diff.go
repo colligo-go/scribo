@@ -17,12 +17,12 @@ import (
 )
 
 type DiffRequest struct {
-	DB          string
-	Table       string
-	From        int64
-	To          int64
-	Tolerances  map[string]validate.Tolerance
-	BusyTimeout int
+	DB         string
+	Table      string
+	From       int64
+	To         int64
+	Tolerances map[string]validate.Tolerance
+	Open       db.OpenOptions
 }
 
 type Change struct {
@@ -42,11 +42,8 @@ func Diff(ctx context.Context, backend db.Backend, req DiffRequest, warn func(ex
 }
 
 func diff(ctx context.Context, backend db.Backend, req DiffRequest, warn func(exitcode.Warning)) ([]Change, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return nil, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 	tolerated := slices.Sorted(maps.Keys(req.Tolerances))
 	columns, err := validate.Columns(ctx, backend, req.Table, tolerated)
@@ -56,7 +53,7 @@ func diff(ctx context.Context, backend db.Backend, req DiffRequest, warn func(ex
 	for _, field := range tolerated {
 		if !db.IsNumeric(columns[field]) {
 			return nil, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison,
-				field+" is not a numeric column, so a tolerance says nothing of it", "")
+				exitcode.Say("%s is not a numeric column, so a tolerance says nothing of it", exitcode.Public(field)), "")
 		}
 	}
 
@@ -160,8 +157,8 @@ func stateAfter(ctx context.Context, backend db.Backend, table string, run int64
 		}
 		warn(exitcode.Warning{
 			Code:    exitcode.CodeRunUnchanged,
-			Message: fmt.Sprintf("run %d changed nothing in %s", run, table),
-			Context: fmt.Sprintf("it repeated the values that were there, or wrote to another table; it stands for %s as the runs before it left it", table),
+			Message: exitcode.Say("run %d changed nothing in %s", run, exitcode.Public(table)),
+			Context: exitcode.Say("it repeated the values that were there, or wrote to another table; it stands for %s as the runs before it left it", exitcode.Public(table)),
 		})
 	}
 	rows, err := backend.HistoryAt(ctx, table, end)
@@ -184,14 +181,14 @@ func requireSuccessOf(ctx context.Context, backend db.Backend, table string, run
 		return err
 	}
 	info, found := runs[run]
-	var message string
+	var message exitcode.Text
 	switch {
 	case !found:
-		message = fmt.Sprintf("run %d is not a run of Scribo in this database", run)
+		message = exitcode.Say("run %d is not a run of Scribo in this database", run)
 	case !info.ExitCode.Valid:
-		message = fmt.Sprintf("run %d did not end and wrote nothing to %s", run, table)
+		message = exitcode.Say("run %d did not end and wrote nothing to %s", run, exitcode.Public(table))
 	case info.ExitCode.Int64 != exitcode.OK:
-		message = fmt.Sprintf("run %d failed with exit %d and wrote nothing", run, info.ExitCode.Int64)
+		message = exitcode.Say("run %d failed with exit %d and wrote nothing", run, info.ExitCode.Int64)
 	default:
 		return nil
 	}

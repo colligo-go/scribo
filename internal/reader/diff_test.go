@@ -152,7 +152,7 @@ func TestDiffWithoutHistoryFindsNothing(t *testing.T) {
 	var warnings []string
 
 	changes, err := Diff(context.Background(), sqlite.New(), DiffRequest{DB: path, Table: "other_qc", From: 1, To: 2},
-		func(warning exitcode.Warning) { warnings = append(warnings, warning.Message) })
+		func(warning exitcode.Warning) { warnings = append(warnings, warning.Message.Shown()) })
 
 	if err != nil || len(changes) != 0 || strings.Join(warnings, "; ") != "run 1 changed nothing in other_qc; run 2 changed nothing in other_qc" {
 		t.Errorf("changes %+v, error %v, warnings %q", changes, err, warnings)

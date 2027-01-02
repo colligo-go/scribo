@@ -57,7 +57,12 @@ func runScribo(t *testing.T, args ...string) result {
 }
 
 func runScriboNoFatal(args ...string) result {
+	return runScriboWith("", args...)
+}
+
+func runScriboWith(variable string, args ...string) result {
 	command := exec.Command(binaryPath, args...)
+	command.Env = append(os.Environ(), variable)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr

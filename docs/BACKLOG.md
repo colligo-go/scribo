@@ -44,6 +44,34 @@ Unlocks when: the conversion in bash becomes fragile enough to justify a parser 
 
 ---
 
+## Flags cut from Slice 5
+
+### `--progress`
+
+How many lines of a batch were written so far, on stderr.
+
+Status: a batch is one transaction, so nothing of it is there until the end, and the cases it was made for take seconds.
+
+Unlocks when: a real batch takes long enough for someone to wonder whether it stopped.
+
+### `--quiet`
+
+Leave out of stdout what is not essential.
+
+Status: a write that succeeds prints nothing, and every other command prints only its answer. There is nothing to leave out.
+
+Unlocks when: a command has something to print that is not its answer.
+
+### `--journal-mode`
+
+`--journal-mode wal|delete`, in the place of the mode that the filesystem asks for. `CONTRACT.md` §2 lets a tool have it and asks the run to record it.
+
+Status: `WAL` where it was not detected is the silent corruption that the detection prevents, and `DELETE` on a local filesystem is only slower.
+
+Unlocks when: a real machine has a local filesystem that the table of `CONTRACT.md` §2 does not list, and waiting for the table costs more than the flag.
+
+---
+
 ## `--clear` on upsert
 
 Clear fields not mentioned, the opposite of the default of preserving.

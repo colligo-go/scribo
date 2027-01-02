@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 const inputPrefix = "input."
@@ -165,13 +166,13 @@ func number(value db.Value) (quantity, bool) {
 type Inputs struct {
 	Reads       int64
 	Bases       int64
-	Unavailable string
+	Unavailable exitcode.Text
 }
 
 type Outcome struct {
 	Violated    bool
 	Below       bool
-	Unavailable string
+	Unavailable exitcode.Text
 	Value       string
 	Limit       string
 }
@@ -182,11 +183,11 @@ func (r Rule) Evaluate(row db.Row, inputs Inputs) Outcome {
 	}
 	value, ok := number(row[r.Field])
 	if !ok {
-		return Outcome{Unavailable: r.Field + " does not hold a number"}
+		return Outcome{Unavailable: notANumber(r.Field)}
 	}
 	switch {
 	case r.Input != "":
-		if inputs.Unavailable != "" {
+		if !inputs.Unavailable.IsZero() {
 			return Outcome{Unavailable: inputs.Unavailable}
 		}
 		total := inputs.Reads
@@ -196,11 +197,11 @@ func (r Rule) Evaluate(row db.Row, inputs Inputs) Outcome {
 		return atMost(value, quantity{text: big.NewInt(total).String(), exact: new(big.Rat).SetInt64(total)})
 	case r.Other != "":
 		if row[r.Other].IsNull {
-			return Outcome{Unavailable: r.Other + " is NULL"}
+			return Outcome{Unavailable: exitcode.Say("%s is NULL", exitcode.Public(r.Other))}
 		}
 		limit, ok := number(row[r.Other])
 		if !ok {
-			return Outcome{Unavailable: r.Other + " does not hold a number"}
+			return Outcome{Unavailable: notANumber(r.Other)}
 		}
 		return atMost(value, limit)
 	}
@@ -210,6 +211,10 @@ func (r Rule) Evaluate(row db.Row, inputs Inputs) Outcome {
 		return Outcome{Violated: true, Below: true, Value: value.text, Limit: low.text}
 	}
 	return atMost(value, high)
+}
+
+func notANumber(field string) exitcode.Text {
+	return exitcode.Say("%s does not hold a number", exitcode.Public(field))
 }
 
 func atMost(value, limit quantity) Outcome {

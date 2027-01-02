@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 const (
@@ -11,24 +13,24 @@ const (
 	maxListedColumns      = 20
 )
 
-func Suggestion(name string, columns []string) string {
+func Suggestion(name string, columns []string) exitcode.Public {
 	return suggestFrom("columns", name, columns)
 }
 
 const schemaHint = "scribo schema prints the CREATE TABLE of a new one"
 
-func TableSuggestion(name string, tables []string) string {
+func TableSuggestion(name string, tables []string) exitcode.Public {
 	if len(tables) == 0 {
 		return "the database has no data table yet; " + schemaHint
 	}
 	suggestion := suggestFrom("tables", name, tables)
-	if strings.HasPrefix(suggestion, "did you mean") {
+	if strings.HasPrefix(string(suggestion), "did you mean") {
 		return suggestion
 	}
 	return suggestion + "; " + schemaHint
 }
 
-func suggestFrom(label, name string, candidates []string) string {
+func suggestFrom(label, name string, candidates []string) exitcode.Public {
 	sorted := append([]string(nil), candidates...)
 	sort.Strings(sorted)
 
@@ -44,13 +46,13 @@ func suggestFrom(label, name string, candidates []string) string {
 		best = onlyPrefixMatch(name, sorted)
 	}
 	if best != "" {
-		return fmt.Sprintf("did you mean %q?", best)
+		return exitcode.Public(fmt.Sprintf("did you mean %q?", best))
 	}
 
 	if len(sorted) > maxListedColumns {
 		sorted = sorted[:maxListedColumns]
 	}
-	return label + ": " + strings.Join(sorted, ", ")
+	return exitcode.Public(label + ": " + strings.Join(sorted, ", "))
 }
 
 func onlyPrefixMatch(name string, candidates []string) string {

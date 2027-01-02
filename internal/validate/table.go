@@ -2,7 +2,6 @@ package validate
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -29,14 +28,14 @@ func Columns(ctx context.Context, backend db.Backend, table string, names []stri
 	for _, name := range sorted {
 		if _, ok := byName[name]; !ok {
 			return nil, exitcode.New(exitcode.Database, exitcode.CodeColumnNotFound,
-				fmt.Sprintf("column %s does not exist in %s", name, table),
+				exitcode.Say("column %s does not exist in %s", name, exitcode.Public(table)),
 				Suggestion(name, all))
 		}
 	}
 	return byName, nil
 }
 
-func AllColumns(ctx context.Context, backend db.Backend, table string, names []string, hint string) (map[string]db.Column, error) {
+func AllColumns(ctx context.Context, backend db.Backend, table string, names []string, hint exitcode.Public) (map[string]db.Column, error) {
 	byName, _, err := tableColumns(ctx, backend, table)
 	if err != nil {
 		return nil, err
@@ -53,16 +52,16 @@ func AllColumns(ctx context.Context, backend db.Backend, table string, names []s
 		return byName, nil
 	case 1:
 		return nil, exitcode.New(exitcode.Database, exitcode.CodeColumnNotFound,
-			fmt.Sprintf("column %s does not exist in %s", missing[0], table), hint)
+			exitcode.Say("column %s does not exist in %s", missing[0], exitcode.Public(table)), hint)
 	}
 	return nil, exitcode.New(exitcode.Database, exitcode.CodeColumnNotFound,
-		fmt.Sprintf("%d columns do not exist in %s: %s", len(missing), table, strings.Join(missing, ", ")), hint)
+		exitcode.Say("%d columns do not exist in %s: %s", len(missing), exitcode.Public(table), strings.Join(missing, ", ")), hint)
 }
 
 func tableColumns(ctx context.Context, backend db.Backend, table string) (map[string]db.Column, []string, error) {
 	if Reserved(table) {
 		return nil, nil, exitcode.New(exitcode.Database, exitcode.CodeReservedTable,
-			fmt.Sprintf("%s is a reserved table", table),
+			exitcode.Say("%s is a reserved table", table),
 			"Scribo and Colligo keep this name for themselves; a data table needs another one")
 	}
 	exists, err := backend.TableExists(ctx, table)
@@ -96,7 +95,7 @@ func CanonicalKey(columns map[string]db.Column, key db.Key) (db.Key, error) {
 		}
 		if !converted.Equal(value) && !db.IsNumeric(column) {
 			return nil, exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
-				fmt.Sprintf("%s is %s, and SQLite would store %q as the number %s", name, column.DeclaredType, value.Raw, converted.Raw),
+				exitcode.Say("%s is %s, and SQLite would store %q as the number %s", exitcode.Public(name), exitcode.Public(column.DeclaredType), value.Raw, converted.Raw),
 				"declare the column TEXT to keep the key as it is written")
 		}
 		canonical[name] = converted
@@ -116,13 +115,13 @@ func tableNotFound(ctx context.Context, backend db.Backend, table string) error 
 		}
 	}
 	return exitcode.New(exitcode.Database, exitcode.CodeTableNotFound,
-		fmt.Sprintf("table %s does not exist", table), TableSuggestion(table, data))
+		exitcode.Say("table %s does not exist", table), TableSuggestion(table, data))
 }
 
-func PublicStudy(ctx context.Context, backend db.Backend, message, reason string) error {
-	public, err := backend.IsPublic(ctx)
-	if err != nil || public {
-		return err
+func InputsToMark(backend db.Backend) error {
+	if study, _ := backend.Study(); !study.Present {
+		return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
+			exitcode.Say("there is no input to mark: the database has no Colligo study (tables samples, files and facts)"), "")
 	}
-	return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, message, reason)
+	return nil
 }

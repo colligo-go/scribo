@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/history"
 	"github.com/colligo-go/scribo/internal/rules"
 	"github.com/colligo-go/scribo/internal/validate"
 )
@@ -67,7 +67,7 @@ func planRules(ctx context.Context, backend db.Backend, batch Batch, columns map
 	}
 	if planned.require && len(planned.table) == 0 {
 		return rulesPlan{}, exitcode.New(exitcode.Data, exitcode.CodeRuleUnavailable,
-			fmt.Sprintf("%s has no rule for %s", path, batch.Table), "--require-rules writes nothing that no rule checks")
+			exitcode.Say("%s has no rule for %s", path, exitcode.Public(batch.Table)), "--require-rules writes nothing that no rule checks")
 	}
 	return planned, nil
 }
@@ -75,11 +75,11 @@ func planRules(ctx context.Context, backend db.Backend, batch Batch, columns map
 func rulesFileError(path string, err error) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound, fmt.Sprintf("rules file %s does not exist", path), "")
+		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound, exitcode.Say("rules file %s does not exist", path), "")
 	case errors.Is(err, fs.ErrPermission):
-		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, fmt.Sprintf("rules file %s cannot be read", path), "")
+		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, exitcode.Say("rules file %s cannot be read", path), "")
 	}
-	return exitcode.New(exitcode.File, exitcode.CodeInvalidRules, fmt.Sprintf("cannot read rules file: %v", err), "")
+	return exitcode.New(exitcode.File, exitcode.CodeInvalidRules, exitcode.Say("cannot read rules file: %v", err), "")
 }
 
 func checkColumns(rule rules.Rule, columns map[string]db.Column) error {
@@ -91,11 +91,11 @@ func checkColumns(rule rules.Rule, columns map[string]db.Column) error {
 		column, exists := columns[field]
 		if !exists {
 			return exitcode.New(exitcode.File, exitcode.CodeInvalidRules,
-				fmt.Sprintf("line %d: column %s does not exist in %s", rule.Line, field, rule.Table), validate.Suggestion(field, names))
+				exitcode.Say("line %d: column %s does not exist in %s", rule.Line, field, exitcode.Public(rule.Table)), validate.Suggestion(field, names))
 		}
 		if !db.IsNumeric(column) {
 			return exitcode.New(exitcode.File, exitcode.CodeInvalidRules,
-				fmt.Sprintf("line %d: %s is not a numeric column of %s", rule.Line, field, rule.Table), "a rule compares numbers")
+				exitcode.Say("line %d: %s is not a numeric column of %s", rule.Line, exitcode.Public(field), exitcode.Public(rule.Table)), "a rule compares numbers")
 		}
 	}
 	return nil
@@ -117,14 +117,14 @@ func misspelledTables(ctx context.Context, backend db.Backend, path string, all 
 		}
 		told[rule.Table] = true
 		suggestion := validate.Suggestion(rule.Table, tables)
-		if !strings.HasPrefix(suggestion, "did you mean") {
+		if !strings.HasPrefix(string(suggestion), "did you mean") {
 			continue
 		}
-		message := fmt.Sprintf("%s: line %d: table %s does not exist, so its rules check nothing", path, rule.Line, rule.Table)
+		message := exitcode.Say("%s: line %d: table %s does not exist, so its rules check nothing", path, rule.Line, rule.Table)
 		if require {
 			return exitcode.New(exitcode.Data, exitcode.CodeRuleUnavailable, message, suggestion)
 		}
-		warn(exitcode.Warning{Code: exitcode.CodeRuleUnavailable, Message: message, Context: suggestion})
+		warn(exitcode.Warning{Code: exitcode.CodeRuleUnavailable, Message: message, Context: exitcode.Say("%s", suggestion)})
 	}
 	return nil
 }
@@ -166,13 +166,13 @@ func (p rulesPlan) planReads(ctx context.Context, backend db.Backend, records []
 
 func sumReads(fastqs []inputPlan, known map[string]db.Reads) rules.Inputs {
 	if len(fastqs) == 0 {
-		return rules.Inputs{Unavailable: "the write declares no FASTQ as an input"}
+		return rules.Inputs{Unavailable: exitcode.Say("the write declares no FASTQ as an input")}
 	}
 	var total rules.Inputs
 	for _, fastq := range fastqs {
 		reads := known[fastq.root]
 		if !reads.Counted {
-			return rules.Inputs{Unavailable: "Colligo has not counted the reads of " + fastq.path}
+			return rules.Inputs{Unavailable: exitcode.Say("Colligo has not counted the reads of %s", exitcode.Path(fastq.path))}
 		}
 		total.Reads += reads.Reads
 		total.Bases += reads.Bases
@@ -198,7 +198,7 @@ type violation struct {
 
 type unavailable struct {
 	rule    rules.Rule
-	reason  string
+	reason  exitcode.Text
 	records []string
 }
 
@@ -227,16 +227,16 @@ func (v *verdict) evaluate(ctx context.Context, tx db.Tx, table string, plan rul
 		switch {
 		case outcome.Violated:
 			v.violations = append(v.violations, violation{record: record, rule: rule, outcome: outcome})
-		case outcome.Unavailable != "":
+		case !outcome.Unavailable.IsZero():
 			v.addUnavailable(rule, outcome.Unavailable, record.recordKey)
 		}
 	}
 	return nil
 }
 
-func (v *verdict) addUnavailable(rule rules.Rule, reason, recordKey string) {
+func (v *verdict) addUnavailable(rule rules.Rule, reason exitcode.Text, recordKey string) {
 	at := slices.IndexFunc(v.unavailable, func(known unavailable) bool {
-		return known.rule.Check == rule.Check && known.reason == reason
+		return known.rule.Check == rule.Check && known.reason.Shown() == reason.Shown()
 	})
 	if at < 0 {
 		v.unavailable = append(v.unavailable, unavailable{rule: rule, reason: reason})
@@ -251,14 +251,14 @@ func (v *verdict) conclude(require bool, warn func(exitcode.Warning)) error {
 		return v.violated()
 	}
 	for _, missing := range v.unavailable {
-		message := fmt.Sprintf("%s was not checked: %s", missing.rule.Check, missing.reason)
-		noun := "record "
+		message := exitcode.Say("%s was not checked: %s", exitcode.Public(missing.rule.Check), missing.reason)
+		noun := exitcode.Public("record")
 		if len(missing.records) > 1 {
-			noun = "records "
+			noun = "records"
 		}
-		records := noun + strings.Join(missing.records, ", ")
+		records := exitcode.Say("%s %s", noun, exitcode.List[exitcode.Key](missing.records))
 		if require {
-			return exitcode.New(exitcode.Data, exitcode.CodeRuleUnavailable, message, records)
+			return &exitcode.Error{Status: exitcode.Data, Code: exitcode.CodeRuleUnavailable, Message: message, Context: records}
 		}
 		warn(exitcode.Warning{Code: exitcode.CodeRuleUnavailable, Message: message, Context: records})
 	}
@@ -266,38 +266,38 @@ func (v *verdict) conclude(require bool, warn func(exitcode.Warning)) error {
 }
 
 func (v *verdict) violated() error {
-	told := make([]string, len(v.violations))
+	told := make([]exitcode.Text, len(v.violations))
 	for i, found := range v.violations {
-		told[i] = found.String()
+		told[i] = found.describe()
 	}
 	message := told[0]
 	if len(told) > 1 {
-		message = fmt.Sprintf("%d values are impossible: %s", len(told), strings.Join(told, "; "))
+		message = exitcode.Say("%d values are impossible: %s", len(told), exitcode.Join(told, "; "))
 	}
 	return exitcode.New(exitcode.Data, exitcode.CodeInvariantViolated, message, "nothing was written")
 }
 
-func (v violation) String() string {
-	comparison := " is greater than "
+func (v violation) describe() exitcode.Text {
+	comparison := exitcode.Public("greater")
 	if v.outcome.Below {
-		comparison = " is less than "
+		comparison = "less"
 	}
-	limit := v.outcome.Limit
+	limit := exitcode.Say("%s", v.outcome.Limit)
 	switch {
 	case v.rule.Input != "":
 		paths := make([]string, len(v.record.fastqs))
 		for i, fastq := range v.record.fastqs {
 			paths[i] = fastq.path
 		}
-		limit = fmt.Sprintf("the %s %s of %s", limit, v.rule.Input, strings.Join(paths, ", "))
+		limit = exitcode.Say("the %s %s of %s", limit, exitcode.Public(v.rule.Input), exitcode.List[exitcode.Path](paths))
 	case v.rule.Other != "":
-		limit = v.rule.Other + " " + limit
+		limit = exitcode.Say("%s %s", exitcode.Public(v.rule.Other), limit)
 	}
-	where := ""
-	if v.record.Name != "" {
-		where = describeKey(v.record.Key) + ": "
+	told := exitcode.Say("%s %s is %s than %s (%s)", exitcode.Public(v.rule.Field), v.outcome.Value, comparison, limit, exitcode.Public(v.rule.Check))
+	if v.record.Name == "" {
+		return told
 	}
-	return where + v.rule.Field + " " + v.outcome.Value + comparison + limit + " (" + v.rule.Check + ")"
+	return exitcode.Say("%s: %s", describeKey(v.record.Key), told)
 }
 
 func (v violation) suspects() []inputPlan {
@@ -308,15 +308,16 @@ func (v violation) suspects() []inputPlan {
 }
 
 func recordSignals(ctx context.Context, backend db.Backend, table string, runID int64, checked verdict, warn func(exitcode.Warning)) {
-	signals, err := checked.signals(table)
+	study, _ := backend.Study()
+	signals, err := checked.signals(study, table)
 	if err == nil && len(signals) > 0 {
 		err = backend.RecordSignals(ctx, runID, signals)
 	}
 	if err != nil {
 		warn(exitcode.Warning{
 			Code:    exitcode.CodeInternal,
-			Message: fmt.Sprintf("the inputs could not be marked suspect in input_signals: %v", err),
-			Context: "the write was refused all the same",
+			Message: exitcode.Say("the inputs could not be marked suspect in input_signals: %v", err),
+			Context: exitcode.Say("the write was refused all the same"),
 		})
 	}
 }
@@ -329,11 +330,11 @@ type signalDetail struct {
 	Value     json.Number     `json:"value"`
 }
 
-func (v *verdict) signals(table string) ([]db.Signal, error) {
+func (v *verdict) signals(study db.Study, table string) ([]db.Signal, error) {
 	var signals []db.Signal
 	for _, found := range v.violations {
 		detail, err := db.CanonicalJSON(signalDetail{
-			Field: found.rule.Field, Limit: json.Number(found.outcome.Limit), RecordKey: json.RawMessage(found.record.recordKey),
+			Field: found.rule.Field, Limit: json.Number(found.outcome.Limit), RecordKey: json.RawMessage(history.KeyName(study, found.record.recordKey)),
 			Table: table, Value: json.Number(found.outcome.Value),
 		})
 		if err != nil {

@@ -25,7 +25,12 @@ const (
 
 func study(t *testing.T, statements ...string) string {
 	t.Helper()
-	path := dbtest.ColligoStudy(t, "study.sql")
+	return studyOf(t, "study.sql", statements...)
+}
+
+func studyOf(t *testing.T, dump string, statements ...string) string {
+	t.Helper()
+	path := dbtest.ColligoStudy(t, dump)
 	handle, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +82,19 @@ func TestAFileUnderCustodyIsNotRead(t *testing.T) {
 	requireFile(t, "study.db", "./ena/../"+mate, File{Root: recorded})
 }
 
+func TestAnAdoptedFileIsUnderCustodyUntilItChanges(t *testing.T) {
+	const adopted = "clinic/patient-7_1.fastq.gz"
+	database := studyOf(t, "restricted.sql", "UPDATE files SET blake3_root = 'recorded' WHERE origin = 'adopted'")
+	file := filepath.Join(filepath.Dir(database), adopted)
+	requireFile(t, database, file, File{Root: "recorded"})
+
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(file, later, later); err != nil {
+		t.Fatal(err)
+	}
+	requireFile(t, database, file, File{Root: "4675f4447cdeee944d0e9eb6af7d4270ea4ebdcfb5b42f28f7abc82d4e1cc7cc", Unverified: "it changed after Colligo verified it"})
+}
+
 func TestAMacOSBaselineHasNoInode(t *testing.T) {
 	database := study(t, "UPDATE files SET verified_inode = 0, blake3_root = 'recorded'")
 	requireFile(t, database, filepath.Join(filepath.Dir(database), mate), File{Root: "recorded"})
@@ -88,7 +106,7 @@ func TestAFileOutsideCustodyIsHashedAndSaysWhy(t *testing.T) {
 		name      string
 		statement string
 		prepare   func(t *testing.T, file string)
-		want      string
+		want      exitcode.Public
 	}{
 		{"superseded", "UPDATE files SET status = 'superseded', blake3_root = 'recorded'", nil, "its status in Colligo is superseded"},
 		{"never verified", "UPDATE files SET verified_size = NULL, blake3_root = 'recorded'", nil, "Colligo has not verified it"},
@@ -208,7 +226,7 @@ func TestInputsThatCannotBeRead(t *testing.T) {
 			}
 			_, err := ResolveFile(context.Background(), open(t, database), database, tt.path)
 			var domain *exitcode.Error
-			if !errors.As(err, &domain) || domain.Status != tt.status || domain.Code != tt.code || !strings.Contains(domain.Message, tt.path) {
+			if !errors.As(err, &domain) || domain.Status != tt.status || domain.Code != tt.code || !strings.Contains(domain.Message.Shown(), tt.path) {
 				t.Errorf("error = %v, want %s (%d) naming the path", err, tt.code, tt.status)
 			}
 		})
@@ -254,7 +272,7 @@ func TestHashStopsWithTheContextAndRefusesAFileThatChanges(t *testing.T) {
 		}}
 		_, err := hash(growing, path)
 		var domain *exitcode.Error
-		if !errors.As(err, &domain) || domain.Code != "io_error" || !strings.Contains(domain.Message, "changed while it was read") {
+		if !errors.As(err, &domain) || domain.Code != "io_error" || !strings.Contains(domain.Message.Shown(), "changed while it was read") {
 			t.Errorf("%s: error = %v", name, err)
 		}
 	}

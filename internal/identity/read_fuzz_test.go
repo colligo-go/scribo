@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
@@ -27,7 +28,7 @@ func requireReadable(t *testing.T, comparison Comparison, groups [][]string) {
 			t.Fatalf("pair %+v was read", pair)
 		}
 	}
-	judged, err := Judge(comparison, groups)
+	judged, err := Judge(db.Study{}, comparison, groups)
 	requireTypedError(t, err)
 	if err != nil {
 		return

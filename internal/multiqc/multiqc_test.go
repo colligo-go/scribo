@@ -46,7 +46,7 @@ func requireCode(t *testing.T, err error, status int, code string, mentions ...s
 	if !errors.As(err, &domain) || domain.Status != status || domain.Code != code {
 		t.Fatalf("error = %v, want %s (exit %d)", err, code, status)
 	}
-	text := domain.Message + " " + domain.Context
+	text := domain.Message.Shown() + " " + domain.Context.Shown()
 	for _, mention := range mentions {
 		if !strings.Contains(text, mention) {
 			t.Errorf("error %q does not mention %q", text, mention)

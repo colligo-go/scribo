@@ -68,8 +68,8 @@ func TestResolveSampleRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := tt.backend(t).ResolveSample(context.Background(), tt.ref)
-			if domain := requireCode(t, err, tt.status, tt.code); !strings.Contains(domain.Message+"\n"+domain.Context, tt.mention) {
-				t.Errorf("message %q context %q, want %q", domain.Message, domain.Context, tt.mention)
+			if domain := requireCode(t, err, tt.status, tt.code); !strings.Contains(domain.Message.Shown()+"\n"+domain.Context.Shown(), tt.mention) {
+				t.Errorf("message %q context %q, want %q", domain.Message.Shown(), domain.Context.Shown(), tt.mention)
 			}
 		})
 	}
@@ -297,26 +297,5 @@ func TestInvalidatedFiles(t *testing.T) {
 		})
 	}
 	_, err := newQCBackend(t, qcDDL).InvalidatedFiles(ctx)
-	requireCode(t, err, exitcode.Database, "colligo_required")
-}
-
-func TestIsPublic(t *testing.T) {
-	ctx := context.Background()
-	for _, tt := range []struct {
-		name      string
-		statement string
-		want      bool
-	}{
-		{"as Colligo writes it", "SELECT 1", true},
-		{"restricted", "UPDATE study_meta SET value = CAST('restricted' AS BLOB) WHERE key = 'classification'", false},
-		{"without a classification", "DELETE FROM study_meta WHERE key = 'classification'", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if got, err := colligoBackend(t, tt.statement).IsPublic(ctx); got != tt.want || err != nil {
-				t.Errorf("IsPublic = %v, %v, want %v", got, err, tt.want)
-			}
-		})
-	}
-	_, err := newQCBackend(t, qcDDL).IsPublic(ctx)
 	requireCode(t, err, exitcode.Database, "colligo_required")
 }

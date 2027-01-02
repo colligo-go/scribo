@@ -1,7 +1,6 @@
 package db
 
 import (
-	"fmt"
 	"math"
 	"math/big"
 	"regexp"
@@ -41,7 +40,7 @@ func Coerce(column Column, v Value) (any, error) {
 		number, err := storedNumber(column.Affinity, text)
 		if err != nil {
 			return nil, exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
-				fmt.Sprintf("%s is %s, and SQLite reads %q as a number too large to store", column.Name, column.DeclaredType, v.Raw),
+				exitcode.Say("%s is %s, and SQLite reads %q as a number too large to store", exitcode.Public(column.Name), exitcode.Public(column.DeclaredType), v.Raw),
 				"declare the column TEXT to keep the text as it is written")
 		}
 		return number, nil
@@ -107,33 +106,36 @@ func IsNumeric(column Column) bool {
 }
 
 func notANumber(column Column, v Value) *exitcode.Error {
-	return exitcode.New(exitcode.Data, exitcode.CodeInvalidValue,
-		fmt.Sprintf("%s is %s and %q is not a number", column.Name, column.Affinity, v.Raw), numberHint(column, v.Raw))
+	return &exitcode.Error{
+		Status: exitcode.Data, Code: exitcode.CodeInvalidValue,
+		Message: exitcode.Say("%s is %s and %q is not a number", exitcode.Public(column.Name), exitcode.Public(column.Affinity), v.Raw),
+		Context: numberHint(column, v.Raw),
+	}
 }
 
-func numberHint(column Column, text string) string {
+func numberHint(column Column, text string) exitcode.Text {
 	integer := column.Affinity == "INTEGER"
 	switch {
 	case percentText.MatchString(text):
 		value := strings.TrimSuffix(text, "%")
 		if integer && strings.Contains(value, ".") {
-			return "drop the % sign"
+			return exitcode.Say("drop the %% sign")
 		}
-		return "drop the % sign: " + value
+		return exitcode.Say("drop the %% sign: %s", value)
 	case groupedByComma.MatchString(text) || groupedBySpace.MatchString(text):
 		value := strings.NewReplacer(",", "", " ", "").Replace(text)
 		if integer && strings.Contains(value, ".") {
-			return "drop the thousands separators"
+			return exitcode.Say("drop the thousands separators")
 		}
-		return "drop the thousands separators: " + value
+		return exitcode.Say("drop the thousands separators: %s", value)
 	case integer:
-		return ""
+		return exitcode.Text{}
 	case ambiguousGrouping.MatchString(text):
 		withoutComma := strings.Replace(text, ",", "", 1)
 		withDot := strings.Replace(text, ",", ".", 1)
-		return fmt.Sprintf("use a dot as the decimal separator (%s) or drop the thousands separator (%s)", withDot, withoutComma)
+		return exitcode.Say("use a dot as the decimal separator (%s) or drop the thousands separator (%s)", withDot, withoutComma)
 	case commaAsDecimalPoint.MatchString(text):
-		return "use a dot as the decimal separator: " + strings.Replace(text, ",", ".", 1)
+		return exitcode.Say("use a dot as the decimal separator: %s", strings.Replace(text, ",", ".", 1))
 	}
-	return ""
+	return exitcode.Text{}
 }

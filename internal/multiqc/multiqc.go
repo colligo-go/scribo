@@ -3,7 +3,6 @@ package multiqc
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -59,25 +58,25 @@ func Read(r io.Reader) (*Report, error) {
 		if err != nil && readFailure(err) {
 			return nil, err
 		}
-		return nil, invalidFormat(fmt.Sprintf("unexpected data after the JSON object at byte %d", decoder.InputOffset()))
+		return nil, invalidFormat(exitcode.Say("unexpected data after the JSON object at byte %d", decoder.InputOffset()))
 	}
 
 	report := &Report{moduleOf: map[string]string{}}
 	data, ok := top["report_general_stats_data"].(map[string]any)
 	if !ok {
-		return nil, invalidFormat("the file has no report_general_stats_data object")
+		return nil, invalidFormat(exitcode.Say("the file has no report_general_stats_data object"))
 	}
 	report.data = make(map[string]map[string]map[string]any, len(data))
 	for group, value := range data {
 		samples, ok := value.(map[string]any)
 		if !ok {
-			return nil, invalidFormat(fmt.Sprintf("report_general_stats_data.%s is not an object of samples", group))
+			return nil, invalidFormat(exitcode.Say("report_general_stats_data.%s is not an object of samples", group))
 		}
 		report.data[group] = make(map[string]map[string]any, len(samples))
 		for sample, fields := range samples {
 			values, ok := fields.(map[string]any)
 			if !ok {
-				return nil, invalidFormat(fmt.Sprintf("report_general_stats_data.%s.%s is not an object of metrics", group, sample))
+				return nil, invalidFormat(exitcode.Say("report_general_stats_data.%s.%s is not an object of metrics", group, exitcode.Name(sample)))
 			}
 			report.data[group][sample] = values
 		}
@@ -136,9 +135,11 @@ func (r *Report) GeneralStats() (Table, error) {
 func (r *Report) Module(name string) (Table, error) {
 	module, found := r.findModule(name)
 	if !found {
-		return Table{}, exitcode.New(exitcode.File, exitcode.CodeModuleNotFound,
-			fmt.Sprintf("the report has no module %s", name),
-			"modules: "+strings.Join(r.Modules(), ", "))
+		return Table{}, &exitcode.Error{
+			Status: exitcode.File, Code: exitcode.CodeModuleNotFound,
+			Message: exitcode.Say("the report has no module %s", name),
+			Context: exitcode.Say("modules: %s", strings.Join(r.Modules(), ", ")),
+		}
 	}
 
 	builder := newTableBuilder()
@@ -251,20 +252,20 @@ func invalidJSON(decoder *json.Decoder, err error) *exitcode.Error {
 	var typeErr *json.UnmarshalTypeError
 	switch {
 	case errors.As(err, &syntax):
-		return invalidFormat(fmt.Sprintf("invalid JSON at byte %d: %v", syntax.Offset, err))
+		return invalidFormat(exitcode.Say("invalid JSON at byte %d: %v", syntax.Offset, err))
 	case errors.As(err, &typeErr):
-		return invalidFormat(fmt.Sprintf("the file is not a JSON object (byte %d)", typeErr.Offset))
+		return invalidFormat(exitcode.Say("the file is not a JSON object (byte %d)", typeErr.Offset))
 	}
-	return invalidFormat(fmt.Sprintf("the JSON ends early, at byte %d", decoder.InputOffset()))
+	return invalidFormat(exitcode.Say("the JSON ends early, at byte %d", decoder.InputOffset()))
 }
 
-func invalidFormat(message string) *exitcode.Error {
+func invalidFormat(message exitcode.Text) *exitcode.Error {
 	return exitcode.New(exitcode.File, exitcode.CodeInvalidFormat, message,
 		"give the multiqc_data.json that MultiQC writes in multiqc_data/")
 }
 
 func disagreement(first, second, field, sample string) *exitcode.Error {
 	return exitcode.New(exitcode.File, exitcode.CodeInvalidFormat,
-		fmt.Sprintf("%s and %s disagree on %s for %s", first, second, field, sample),
+		exitcode.Say("%s and %s disagree on %s for %s", first, second, field, exitcode.Name(sample)),
 		"two sections of one MultiQC module give different values for the same metric")
 }

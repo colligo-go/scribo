@@ -3,12 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/schema"
 	"github.com/colligo-go/scribo/internal/writer"
@@ -107,16 +105,15 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 				return usageFor("upsert", "--format must be tsv or json, not %q", outputFormat)
 			}
 			request.Run = runMeta(argvShape(command, args), "")
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := options.warnings(command)
 			if dryRun {
-				changes, err := writer.DryRun(command.Context(), sqlite.New(), request, warn)
+				changes, err := writer.DryRun(command.Context(), options.backend, request, warn)
 				if err != nil {
 					return err
 				}
 				return writeDryRun(command.OutOrStdout(), changes, outputFormat)
 			}
-			return writer.Upsert(command.Context(), sqlite.New(), request, warn)
+			return writer.Upsert(command.Context(), options.backend, request, warn)
 		},
 	}
 	command.Flags().StringArrayVar(&flags.keys, "key", nil, "FIELD=VALUE naming the record; repeat for a composite key")
@@ -195,7 +192,7 @@ func parseUpsert(options *globalOptions, flags upsertFlags, args []string) (writ
 		Inputs:      inputs,
 		Rules:       flags.rules,
 		Mode:        mode,
-		BusyTimeout: options.busyTimeout,
+		Open:        options.open,
 	}, nil
 }
 
@@ -211,12 +208,13 @@ func addField(values db.Values, key db.Key, name string, value db.Value) error {
 }
 
 func missingKeyHint(first string) *exitcode.Error {
-	example := "sample=S1"
+	var example any = exitcode.Public("sample=S1")
 	if name, _, ok := splitAssignment(first); ok && name != "" {
 		example = first
 	}
-	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, "--key is required",
-		"the record key goes in --key, for example --key "+example)
+	missing := usageFor("upsert", "--key is required")
+	missing.Context = exitcode.Say("the record key goes in --key, for example --key %s", example)
+	return missing
 }
 
 type dryRunLine struct {

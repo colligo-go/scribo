@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -13,6 +12,26 @@ import (
 )
 
 var colligoTables = []string{"samples", "files", "facts"}
+
+func readStudy(ctx context.Context, q querier) (db.Study, error) {
+	meta, err := columnNames(ctx, q, "study_meta")
+	if err != nil {
+		return db.Study{}, err
+	}
+	if slices.Contains(meta, "key") && slices.Contains(meta, "value") {
+		var classification, salt []byte
+		err := q.QueryRowContext(ctx, `SELECT (SELECT value FROM study_meta WHERE key = 'classification'),
+			(SELECT value FROM study_meta WHERE key = 'salt')`).Scan(&classification, &salt)
+		return db.NewStudy(classification, salt), err
+	}
+	for _, table := range colligoTables {
+		exists, err := tableExistsInAnyCase(ctx, q, table)
+		if err != nil || !exists {
+			return db.Study{}, err
+		}
+	}
+	return db.NewStudy(nil, nil), nil
+}
 
 func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
 	if b.colligo != nil {
@@ -33,7 +52,7 @@ func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
 		for _, name := range db.ColligoColumns[table] {
 			if present && !slices.Contains(created[table], name) {
 				return false, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
-					fmt.Sprintf("Colligo's table %s has no column %s", table, name),
+					exitcode.Say("Colligo's table %s has no column %s", exitcode.Public(table), exitcode.Public(name)),
 					"the database was created by an incompatible version of Colligo")
 			}
 		}
@@ -68,7 +87,7 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 		return "", translate(err)
 	}
 	if !present {
-		return "", colligoRequired(fmt.Sprintf("sample %q cannot be looked up", ref), "without one, name the record by its key")
+		return "", colligoRequired(exitcode.Say("sample %q cannot be looked up", exitcode.Name(ref)), "without one, name the record by its key")
 	}
 	var accession string
 	err = b.read.QueryRowContext(ctx,
@@ -79,26 +98,9 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 	return accession, translate(err)
 }
 
-func (b *Backend) IsPublic(ctx context.Context) (bool, error) {
-	if err := b.guard(); err != nil {
-		return false, err
-	}
-	present, err := b.colligoPresent(ctx)
-	if err != nil {
-		return false, translate(err)
-	}
-	if !present {
-		return false, colligoRequired("there is no input to mark", "")
-	}
-	var public bool
-	err = b.read.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM study_meta WHERE key = 'classification' AND CAST(value AS TEXT) = 'public')").Scan(&public)
-	return public, translate(err)
-}
-
-func colligoRequired(what, context string) error {
+func colligoRequired(what exitcode.Text, context exitcode.Public) error {
 	return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
-		what+": the database has no Colligo study (tables samples, files and facts)", context)
+		exitcode.Say("%s: the database has no Colligo study (tables samples, files and facts)", what), context)
 }
 
 func (b *Backend) unknownSample(ctx context.Context, ref string) error {
@@ -108,12 +110,15 @@ func (b *Backend) unknownSample(ctx context.Context, ref string) error {
 	if err != nil {
 		return translate(err)
 	}
-	known := fmt.Sprintf("samples in the study: %d", samples)
+	known := exitcode.Say("samples in the study: %d", samples)
 	if example.Valid {
-		known += ", such as " + example.String
+		known = exitcode.Say("%s, such as %s", known, exitcode.Name(example.String))
 	}
-	return exitcode.New(exitcode.Data, exitcode.CodeUnknownSample,
-		fmt.Sprintf("no sample of the Colligo study has the accession or the id %q", ref), known)
+	return &exitcode.Error{
+		Status: exitcode.Data, Code: exitcode.CodeUnknownSample,
+		Message: exitcode.Say("no sample of the Colligo study has the accession or the id %q", exitcode.Name(ref)),
+		Context: known,
+	}
 }
 
 func (b *Backend) FileAt(ctx context.Context, path string) (db.File, bool, error) {
@@ -190,7 +195,7 @@ func (b *Backend) InvalidatedFiles(ctx context.Context) ([]db.InvalidFile, error
 		return nil, translate(err)
 	}
 	if !present {
-		return nil, colligoRequired("staleness cannot be told", "")
+		return nil, colligoRequired(exitcode.Say("staleness cannot be told"), "")
 	}
 	signals, err := tableExistsInAnyCase(ctx, b.read, "input_signals")
 	if err != nil {
@@ -254,7 +259,7 @@ func (b *Backend) fastqReads(ctx context.Context, root string) (db.Reads, bool, 
 	var records struct{ Records, Bases *int64 }
 	if err := json.Unmarshal(fact, &records); err != nil || records.Records == nil || records.Bases == nil {
 		return db.Reads{}, false, exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
-			fmt.Sprintf("the records fact of %s is not the one of CONTRACT.md §3", root), "")
+			exitcode.Say("the records fact of %s is not the one of CONTRACT.md §3", exitcode.Public(root)), "")
 	}
 	return db.Reads{Counted: true, Reads: *records.Records, Bases: *records.Bases}, true, nil
 }

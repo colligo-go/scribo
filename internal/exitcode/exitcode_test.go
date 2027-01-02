@@ -16,18 +16,18 @@ func TestFormat(t *testing.T) {
 	}{
 		{
 			name: "with context",
-			err:  New(Data, CodeInvalidValue, "Alignment_Rate is not a number", "line 3"),
+			err:  New(Data, CodeInvalidValue, Say("Alignment_Rate is not a number"), "line 3"),
 			want: "ERROR [invalid_value]: Alignment_Rate is not a number\n→ line 3\n",
 		},
 		{
 			name: "without context",
-			err:  New(Usage, CodeUsage, "missing --db", ""),
+			err:  New(Usage, CodeUsage, Say("missing --db"), ""),
 			want: "ERROR [usage]: missing --db\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.err.Format(); got != tt.want {
+			if got := tt.err.Format(Text.Shown); got != tt.want {
 				t.Errorf("Format() = %q, want %q", got, tt.want)
 			}
 		})
@@ -51,10 +51,10 @@ func TestPrintableEscapesWhatATerminalWouldObey(t *testing.T) {
 func TestAMessageCannotWriteALineOfItsOwn(t *testing.T) {
 	const sample = "S1\nERROR [usage]: forged\x1b[2K"
 	const escaped = `S1\nERROR [usage]: forged\x1b[2K`
-	if got, want := New(Data, CodeUnknownSample, sample, sample).Format(), "ERROR [unknown_sample]: "+escaped+"\n→ "+escaped+"\n"; got != want {
+	if got, want := New(Data, CodeUnknownSample, Say("%s", sample), sample).Format(Text.Shown), "ERROR [unknown_sample]: "+escaped+"\n→ "+escaped+"\n"; got != want {
 		t.Errorf("Error.Format() = %q, want %q", got, want)
 	}
-	if got, want := (Warning{CodeMetricsSkipped, sample, sample}).Format(), "WARNING [metrics_skipped]: "+escaped+"\n→ "+escaped+"\n"; got != want {
+	if got, want := (Warning{CodeMetricsSkipped, Say("%s", sample), Say("%s", sample)}).Format(Text.Shown), "WARNING [metrics_skipped]: "+escaped+"\n→ "+escaped+"\n"; got != want {
 		t.Errorf("Warning.Format() = %q, want %q", got, want)
 	}
 }
@@ -79,12 +79,12 @@ func TestWarningFormat(t *testing.T) {
 		warning Warning
 		want    string
 	}{
-		{"with context", Warning{"network_filesystem", "journal mode DELETE", "spool"}, "WARNING [network_filesystem]: journal mode DELETE\n→ spool\n"},
-		{"without context", Warning{"network_filesystem", "journal mode DELETE", ""}, "WARNING [network_filesystem]: journal mode DELETE\n"},
+		{"with context", Warning{"network_filesystem", Say("journal mode DELETE"), Say("spool")}, "WARNING [network_filesystem]: journal mode DELETE\n→ spool\n"},
+		{"without context", Warning{"network_filesystem", Say("journal mode DELETE"), Text{}}, "WARNING [network_filesystem]: journal mode DELETE\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.warning.Format(); got != tt.want {
+			if got := tt.warning.Format(Text.Shown); got != tt.want {
 				t.Errorf("Format() = %q, want %q", got, tt.want)
 			}
 		})

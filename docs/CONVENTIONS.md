@@ -10,6 +10,8 @@ House style. Inviolable during implementation. Short on purpose.
 
 **Errors are values and are handled.** No `_` swallowing an error outside genuinely irrelevant cases. Domain errors carry a typed code that becomes the tag of the message on stderr.
 
+**A message says which of its parts are private.** It is an `exitcode.Say` with a format and typed arguments, never a string put together. `Public` is what the schema of the database, Scribo itself or the contract has: a table and a column that exist, a count, a line number, a status. `Name` is a sample, the value of a key or a file as Colligo records it, `Path` a file of the study on disk, `Key` a `record_key`. What the user typed and what a file holds stay plain strings. What SQLite, the system or the reader of the command line said is a `Reported`: the whole text, and apart from it what may be shown of it. Nobody has to remember to hide a part: one that is not classified is private. What is marked `Public` and is not a constant has a line in `internal/testdata/shown-in-a-restricted-study.txt`, and a test fails for one that has none: to add the line is to say that no name and no value can be in it.
+
 **`context.Context` is the first parameter** of every operation that does I/O, including the calls of the `Backend`.
 
 **SQL never lives in the subcommand handlers.** Persistence always goes through `db.Backend`. An inviolable architectural rule — it preserves the door to Postgres and keeps the handlers testable.
@@ -20,7 +22,7 @@ House style. Inviolable during implementation. Short on purpose.
 
 **`Tx` does not embed `Backend`.** A nested transaction does not exist in SQLite. The narrow interface makes the error impossible to write.
 
-**Clean stdout on write success.** An `upsert` that succeeds prints nothing, unless `--debug`. Errors on stderr. `query`, `export` and `log` produce data on stdout.
+**Clean stdout on write success.** An `upsert` that succeeds prints nothing. Errors, warnings and `--debug` on stderr. `query`, `export` and `log` produce data on stdout.
 
 **Every write is an explicit transaction.** Even a single one. Total atomicity, without exception.
 

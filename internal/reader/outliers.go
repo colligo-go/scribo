@@ -3,10 +3,8 @@ package reader
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"slices"
-	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
@@ -18,13 +16,13 @@ import (
 const smallestGroup = 8
 
 type OutliersRequest struct {
-	DB          string
-	Table       string
-	Field       string
-	GroupBy     string
-	Limit       *big.Rat
-	Signals     bool
-	BusyTimeout int
+	DB      string
+	Table   string
+	Field   string
+	GroupBy string
+	Limit   *big.Rat
+	Signals bool
+	Open    db.OpenOptions
 }
 
 type Outlier struct {
@@ -48,16 +46,11 @@ func Outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 }
 
 func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn func(exitcode.Warning)) (OutliersResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return OutliersResult{}, err
 	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
-	}
 	if req.Signals {
-		err := validate.PublicStudy(ctx, backend, "--signal is only for a study that Colligo records as public",
-			"a mark holds the key of the record, which may be the real name of a sample")
-		if err != nil {
+		if err := validate.InputsToMark(backend); err != nil {
 			return OutliersResult{}, err
 		}
 	}
@@ -67,7 +60,7 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 	}
 
 	var result OutliersResult
-	var small, flat []string
+	var small, flat []exitcode.Text
 	for _, group := range groups {
 		if len(group.values) < smallestGroup {
 			small = append(small, group.describe(req))
@@ -79,17 +72,17 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		}
 		result.Outliers = append(result.Outliers, found...)
 	}
-	notEvaluated(warn, small, fmt.Sprintf("fewer than %d values of %s", smallestGroup, req.Field))
-	notEvaluated(warn, flat, fmt.Sprintf("more than half of the values of %s are the same", req.Field))
+	notEvaluated(warn, exitcode.Join(small, ", "), exitcode.Say("fewer than %d values of %s", smallestGroup, exitcode.Public(req.Field)))
+	notEvaluated(warn, exitcode.Join(flat, ", "), exitcode.Say("more than half of the values of %s are the same", exitcode.Public(req.Field)))
 	if req.Signals {
 		result.Signals, err = signalsOf(ctx, backend, req, result.Outliers, warn)
 	}
 	return result, err
 }
 
-func notEvaluated(warn func(exitcode.Warning), names []string, reason string) {
-	if len(names) > 0 {
-		warn(exitcode.Warning{Code: exitcode.CodeNotEvaluated, Message: strings.Join(names, ", ") + ": not evaluated, " + reason})
+func notEvaluated(warn func(exitcode.Warning), names, reason exitcode.Text) {
+	if !names.IsZero() {
+		warn(exitcode.Warning{Code: exitcode.CodeNotEvaluated, Message: exitcode.Say("%s: not evaluated, %s", names, reason)})
 	}
 }
 
@@ -114,7 +107,8 @@ func groupsOf(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		return nil, err
 	}
 	if !db.IsNumeric(columns[req.Field]) {
-		return nil, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison, req.Field+" is not a numeric column, so it has no median", "")
+		return nil, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison,
+			exitcode.Say("%s is not a numeric column, so it has no median", exitcode.Public(req.Field)), "")
 	}
 	names, err := keyInUse(ctx, backend, req.Table)
 	if err != nil {
@@ -155,7 +149,7 @@ func groupsOf(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		}
 		named[name].values = append(named[name].values, observation{provenance.Record{Table: req.Table, Key: recordKey}, value, exact})
 	}
-	notEvaluated(warn, unreadable, req.Field+" does not hold a number")
+	notEvaluated(warn, exitcode.List[exitcode.Key](unreadable), exitcode.Say("%s does not hold a number", exitcode.Public(req.Field)))
 	return groups, nil
 }
 
@@ -174,14 +168,14 @@ func keyInUse(ctx context.Context, backend db.Backend, table string) ([]string, 
 	return unique[0], nil
 }
 
-func (g *group) describe(req OutliersRequest) string {
+func (g *group) describe(req OutliersRequest) exitcode.Text {
 	switch {
 	case req.GroupBy == "":
-		return req.Table
+		return exitcode.Say("%s", exitcode.Public(req.Table))
 	case g.name.IsNull:
-		return req.GroupBy + " NULL"
+		return exitcode.Say("%s NULL", exitcode.Public(req.GroupBy))
 	}
-	return req.GroupBy + " " + g.name.Raw
+	return exitcode.Say("%s %s", exitcode.Public(req.GroupBy), exitcode.Name(g.name.Raw))
 }
 
 func (g *group) outliers(limit *big.Rat) (found []Outlier, spread bool) {
@@ -233,6 +227,7 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 	if err != nil {
 		return nil, err
 	}
+	study, _ := backend.Study()
 	var signals []db.Signal
 	var edited, unlinked []string
 	for _, outlier := range found {
@@ -253,7 +248,7 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 			unlinked = append(unlinked, outlier.Key)
 			continue
 		}
-		detail, err := detailOf(req, outlier)
+		detail, err := detailOf(study, req, outlier)
 		if err != nil {
 			return nil, err
 		}
@@ -268,9 +263,9 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 	return signals, nil
 }
 
-func unmarked(warn func(exitcode.Warning), records []string, reason string) {
+func unmarked(warn func(exitcode.Warning), records []string, reason exitcode.Public) {
 	if len(records) > 0 {
-		warn(exitcode.Warning{Code: exitcode.CodeOutlierUnmarked, Message: strings.Join(records, ", ") + ": no input marked, " + reason})
+		warn(exitcode.Warning{Code: exitcode.CodeOutlierUnmarked, Message: exitcode.Say("%s: no input marked, %s", exitcode.List[exitcode.Key](records), reason)})
 	}
 }
 
@@ -282,14 +277,14 @@ func lastWritten(ctx context.Context, backend db.Backend, record provenance.Reco
 	return rows[len(rows)-1].New, nil
 }
 
-func detailOf(req OutliersRequest, outlier Outlier) (string, error) {
+func detailOf(study db.Study, req OutliersRequest, outlier Outlier) (string, error) {
 	detail := map[string]any{
 		"field": req.Field, "limit": json.Number(numberValue(req.Limit).Raw), "mad": json.Number(outlier.Deviation.Raw),
-		"median": json.Number(outlier.Median.Raw), "record_key": json.RawMessage(outlier.Key), "table": req.Table,
+		"median": json.Number(outlier.Median.Raw), "record_key": json.RawMessage(history.KeyName(study, outlier.Key)), "table": req.Table,
 		"value": json.Number(outlier.Value.Raw), "z": json.Number(outlier.Score.Raw),
 	}
 	if req.GroupBy != "" {
-		detail["group_by"], detail["group"] = req.GroupBy, outlier.Group.Raw
+		detail["group_by"], detail["group"] = req.GroupBy, study.Name(outlier.Group.Raw)
 		if outlier.Group.IsNull {
 			detail["group"] = nil
 		}

@@ -358,3 +358,31 @@ func FuzzParseResultRoot(f *testing.F) {
 		}
 	})
 }
+
+func TestKeyNameHidesTheValuesAndKeepsTheRest(t *testing.T) {
+	salt := make([]byte, 32)
+	for i := range salt {
+		salt[i] = byte(i)
+	}
+	restricted, public := db.NewStudy([]byte("restricted"), salt), db.NewStudy([]byte("public"), nil)
+	tests := []struct {
+		name      string
+		study     db.Study
+		recordKey string
+		want      string
+	}{
+		{"the sample of the contract", restricted, `[["sample","SRR0000002"]]`, `[["sample","01d3012eabdaea74"]]`},
+		{"a NULL stays NULL", restricted, `[["lane",null],["sample","SRR0000002"]]`, `[["lane",null],["sample","01d3012eabdaea74"]]`},
+		{"an empty value is a value", restricted, `[["lane",""]]`, `[["lane","` + restricted.Name("") + `"]]`},
+		{"not a key", restricted, "patient-7", "[REDACTED]"},
+		{"a public study", public, `[["sample","SRR0000002"]]`, `[["sample","SRR0000002"]]`},
+		{"not a key, in a public study", public, "patient-7", "patient-7"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := KeyName(tt.study, tt.recordKey); got != tt.want {
+				t.Errorf("KeyName(%s) = %s, want %s", tt.recordKey, got, tt.want)
+			}
+		})
+	}
+}

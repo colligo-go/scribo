@@ -1,7 +1,6 @@
 package validate
 
 import (
-	"fmt"
 	"math/big"
 	"strings"
 
@@ -20,7 +19,7 @@ func ParseTolerance(text string) (string, Tolerance, error) {
 	limit, ok := db.Number(db.Value{Raw: number})
 	if field == "" || !ok || limit.Sign() < 0 {
 		return "", Tolerance{}, exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-			fmt.Sprintf("--tolerance %q must be FIELD=NUMBER or FIELD=NUMBER%%, and the number cannot be negative", text),
+			exitcode.Say("--tolerance %q must be FIELD=NUMBER or FIELD=NUMBER%%, and the number cannot be negative", text),
 			"for example --tolerance Alignment_Rate=0.01, or --tolerance Mapped_Reads=1% for a part of the first value")
 	}
 	return field, Tolerance{limit: limit, relative: relative}, nil

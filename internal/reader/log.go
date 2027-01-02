@@ -2,7 +2,6 @@ package reader
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
@@ -11,14 +10,14 @@ import (
 )
 
 type LogRequest struct {
-	DB          string
-	Table       string
-	Key         db.Key
-	Field       string
-	At          string
-	AtRun       int64
-	WithRuns    bool
-	BusyTimeout int
+	DB       string
+	Table    string
+	Key      db.Key
+	Field    string
+	At       string
+	AtRun    int64
+	WithRuns bool
+	Open     db.OpenOptions
 }
 
 type LogResult struct {
@@ -34,11 +33,8 @@ func Log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 }
 
 func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return LogResult{}, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 
 	var fields []string
@@ -76,7 +72,7 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 		}
 		if !exists {
 			return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeKeyNotFound,
-				"no record of "+req.Table+" has this key", "")
+				exitcode.Say("no record of %s has this key", exitcode.Public(req.Table)), "")
 		}
 	}
 
@@ -84,7 +80,7 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 	switch {
 	case !wroteHere:
 		return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
-			fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
+			exitcode.Say("run %d wrote nothing to %s", req.AtRun, exitcode.Public(req.Table)), "")
 	case req.AtRun > 0:
 		result.State, result.Approximate = history.StateAt(rows, history.AtRow(lastOfRun))
 	case req.At != "":

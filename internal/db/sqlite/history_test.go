@@ -133,8 +133,8 @@ func TestDivergentHistoryTableIsRefused(t *testing.T) {
 
 			domain := requireCode(t, err, exitcode.Database, "contract_mismatch")
 			for _, want := range []string{"SPEC §4", variant.mention} {
-				if !strings.Contains(domain.Message, want) {
-					t.Errorf("message %q does not mention %q", domain.Message, want)
+				if !strings.Contains(domain.Message.Shown(), want) {
+					t.Errorf("message %q does not mention %q", domain.Message.Shown(), want)
 				}
 			}
 			if after := schemaSnapshot(t, path); after != before {
@@ -168,7 +168,6 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 		"FileAt":           func(ctx context.Context) error { _, _, err := backend.FileAt(ctx, "a.bam"); return err },
 		"FastqsOf":         func(ctx context.Context) error { _, err := backend.FastqsOf(ctx, "SRR0000001"); return err },
 		"FastqReads":       func(ctx context.Context) error { _, err := backend.FastqReads(ctx, []string{"a"}); return err },
-		"IsPublic":         func(ctx context.Context) error { _, err := backend.IsPublic(ctx); return err },
 		"InvalidatedFiles": func(ctx context.Context) error { _, err := backend.InvalidatedFiles(ctx); return err },
 		"Edges":            func(ctx context.Context) error { _, err := backend.Edges(ctx); return err },
 		"ChangedSince": func(ctx context.Context) error {
@@ -189,7 +188,7 @@ func TestBackendRefusesUseWhileTransactionIsOpen(t *testing.T) {
 	methods := reflect.TypeFor[db.Backend]()
 	for i := range methods.NumMethod() {
 		name := methods.Method(i).Name
-		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings"}, name) {
+		if slices.Contains([]string{"Open", "Close", "JournalMode", "Warnings", "Study"}, name) {
 			continue
 		}
 		call, ok := calls[name]

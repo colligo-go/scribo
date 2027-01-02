@@ -3,7 +3,6 @@ package cli
 import (
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/place"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/validate"
 	"github.com/spf13/cobra"
@@ -40,7 +40,7 @@ func parseRead(options *globalOptions, flags *readFlags, name string, formats []
 		return reader.QueryRequest{}, err
 	}
 	if !contains(formats, flags.format) {
-		return reader.QueryRequest{}, usageFor(name, "--format must be %s, not %q", strings.Join(formats, ", "), flags.format)
+		return reader.QueryRequest{}, usageFor(name, "--format must be %s, not %q", exitcode.List[exitcode.Public](formats), flags.format)
 	}
 	fields, err := parseFields(flags.fields, name)
 	if err != nil {
@@ -56,12 +56,12 @@ func parseRead(options *globalOptions, flags *readFlags, name string, formats []
 		return reader.QueryRequest{}, err
 	}
 	return reader.QueryRequest{
-		DB:          options.db,
-		Table:       options.table,
-		Fields:      fields,
-		Filters:     filters,
-		Staleness:   flags.staleness,
-		BusyTimeout: options.busyTimeout,
+		DB:        options.db,
+		Table:     options.table,
+		Fields:    fields,
+		Filters:   filters,
+		Staleness: flags.staleness,
+		Open:      options.open,
 	}, nil
 }
 
@@ -106,7 +106,7 @@ func writeTable(out io.Writer, name string, result reader.QueryResult) error {
 
 func writeOutput(out io.Writer, content []byte) error {
 	if _, err := out.Write(content); err != nil {
-		return outputError(err, "the standard output")
+		return outputError(err, exitcode.Public("the standard output"))
 	}
 	return nil
 }
@@ -114,17 +114,34 @@ func writeOutput(out io.Writer, content []byte) error {
 func refuseExisting(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return exitcode.New(exitcode.File, exitcode.CodeFileExists,
-			fmt.Sprintf("%s already exists", path), "pass --overwrite to replace it")
+			exitcode.Say("%s already exists", path), "pass --overwrite to replace it")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return outputError(err, path)
 	}
 	return nil
 }
 
-func writeFileAtomic(path string, content []byte) error {
+func (o *globalOptions) writeFile(path string, content []byte, warn func(exitcode.Warning)) error {
+	study, _ := o.backend.Study()
+	if study.Restricted {
+		warnings, err := place.CheckOutput(path, place.Allowed{SyncedPath: o.open.AllowSyncedPath})
+		if err != nil {
+			return outputError(err, path)
+		}
+		for _, warning := range warnings {
+			warn(warning)
+		}
+	}
+	return writeFileAtomic(path, content, study.Restricted)
+}
+
+func writeFileAtomic(path string, content []byte, onlyForMe bool) error {
 	mode, overwrite := fs.FileMode(0o666), false
 	if info, err := os.Stat(path); err == nil {
 		mode, overwrite = info.Mode().Perm(), true
+	}
+	if onlyForMe {
+		mode = 0o600
 	}
 	name := "." + filepath.Base(path) + ".scribo-" + rand.Text()[:10]
 	temp, err := os.OpenFile(filepath.Join(filepath.Dir(path), name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -160,14 +177,17 @@ func fillAndRename(temp *os.File, path string, content []byte) error {
 	return os.Rename(temp.Name(), path)
 }
 
-func outputError(err error, path string) error {
+func outputError(err error, where any) error {
+	var domain *exitcode.Error
 	switch {
+	case errors.As(err, &domain):
+		return domain
 	case errors.Is(err, fs.ErrPermission):
 		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
-			fmt.Sprintf("cannot write %s: permission denied", path), "the file and its directory must be writable")
+			exitcode.Say("cannot write %s: permission denied", where), "the file and its directory must be writable")
 	case errors.Is(err, fs.ErrNotExist):
 		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound,
-			fmt.Sprintf("the directory of %s does not exist", path), "")
+			exitcode.Say("the directory of %s does not exist", where), "")
 	}
-	return exitcode.New(exitcode.System, exitcode.CodeIOError, fmt.Sprintf("cannot write %s: %v", path, err), "")
+	return exitcode.New(exitcode.System, exitcode.CodeIOError, exitcode.Say("cannot write %s: %v", where, err), "")
 }

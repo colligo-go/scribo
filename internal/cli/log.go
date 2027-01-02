@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"sort"
 	"strconv"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
@@ -69,9 +67,8 @@ a NULL as ∅. log never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
-			result, err := reader.Log(command.Context(), sqlite.New(), request, warn)
+			warn := options.warnings(command)
+			result, err := reader.Log(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
@@ -82,8 +79,8 @@ a NULL as ∅. log never writes to the database.`,
 			for _, name := range result.Approximate {
 				warn(exitcode.Warning{
 					Code:    exitcode.CodeHistoryApproximate,
-					Message: fmt.Sprintf("state of %s at %s is approximate", name, label),
-					Context: "a change made outside Scribo was found later; the moment it happened is unknown",
+					Message: exitcode.Say("state of %s at %s is approximate", exitcode.Public(name), exitcode.Public(label)),
+					Context: exitcode.Say("a change made outside Scribo was found later; the moment it happened is unknown"),
 				})
 			}
 			return writeLog(command.OutOrStdout(), result, at != "", format, withRuns)
@@ -113,12 +110,12 @@ func parseLog(options *globalOptions, keys []string, field, at, format string, w
 		return reader.LogRequest{}, usageFor("log", "--with-runs shows the history; it does not apply to --at")
 	}
 	request := reader.LogRequest{
-		DB:          options.db,
-		Table:       options.table,
-		Key:         key,
-		Field:       field,
-		WithRuns:    withRuns,
-		BusyTimeout: options.busyTimeout,
+		DB:       options.db,
+		Table:    options.table,
+		Key:      key,
+		Field:    field,
+		WithRuns: withRuns,
+		Open:     options.open,
 	}
 	request.At, request.AtRun, err = parseAt(at)
 	if err != nil {

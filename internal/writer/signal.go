@@ -8,10 +8,10 @@ import (
 )
 
 type SignalRequest struct {
-	DB          string
-	Signals     []db.Signal
-	BusyTimeout int
-	Run         db.RunMeta
+	DB      string
+	Signals []db.Signal
+	Open    db.OpenOptions
+	Run     db.RunMeta
 }
 
 func Signal(ctx context.Context, backend db.Backend, req SignalRequest, warn func(exitcode.Warning)) error {
@@ -19,7 +19,7 @@ func Signal(ctx context.Context, backend db.Backend, req SignalRequest, warn fun
 }
 
 func signal(ctx context.Context, backend db.Backend, req SignalRequest, warn func(exitcode.Warning)) error {
-	if err := open(ctx, backend, req.DB, req.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return err
 	}
 	defer backend.Close()
