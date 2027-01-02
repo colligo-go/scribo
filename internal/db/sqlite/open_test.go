@@ -105,7 +105,7 @@ func TestOpenNetworkFilesystemUsesDelete(t *testing.T) {
 	if len(warnings) != 1 {
 		t.Fatalf("Warnings() = %v, want exactly one", warnings)
 	}
-	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message, "nfs") {
+	if warnings[0].Code != "network_filesystem" || !strings.Contains(warnings[0].Message.Shown(), "nfs") {
 		t.Errorf("warning = %+v, want code network_filesystem naming nfs", warnings[0])
 	}
 }
@@ -250,8 +250,8 @@ func TestReadBackCatchesIneffectivePragma(t *testing.T) {
 	if domain.Code != "pragma_ineffective" || domain.Status != exitcode.System {
 		t.Errorf("got status %d code %q, want %d pragma_ineffective", domain.Status, domain.Code, exitcode.System)
 	}
-	if !strings.Contains(domain.Message, "memory") {
-		t.Errorf("message %q does not name the actual mode", domain.Message)
+	if !strings.Contains(domain.Message.Shown(), "memory") {
+		t.Errorf("message %q does not name the actual mode", domain.Message.Shown())
 	}
 }
 

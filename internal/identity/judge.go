@@ -2,12 +2,12 @@ package identity
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 type Judgement struct {
@@ -34,10 +34,10 @@ func Judge(comparison Comparison, groups [][]string) (Judgement, error) {
 	for _, pair := range comparison.Pairs {
 		key := keyOf(pair.Samples[0], pair.Samples[1])
 		if key[0] == key[1] {
-			return Judgement{}, invalid("it compares "+key[0]+" with itself", "")
+			return Judgement{}, invalid(exitcode.Say("it compares %s with itself", exitcode.Name(key[0])), "")
 		}
 		if _, again := judged.pairs[key]; again {
-			return Judgement{}, invalid("it compares "+key[0]+" and "+key[1]+" twice", "")
+			return Judgement{}, invalid(exitcode.Say("it compares %s and %s twice", exitcode.Name(key[0]), exitcode.Name(key[1])), "")
 		}
 		judged.pairs[key] = pair
 		judged.count(pair, judged.of(pair.Samples[0]), judged.of(pair.Samples[1]))
@@ -79,7 +79,7 @@ func (j *Judgement) requireDeclared() error {
 				continue
 			}
 			if _, compared := j.pairs[keyOf(first, second)]; !compared {
-				return invalid(fmt.Sprintf("it does not compare %s and %s, which are declared the same individual", first, second),
+				return invalid(exitcode.Say("it does not compare %s and %s, which are declared the same individual", exitcode.Name(first), exitcode.Name(second)),
 					"in a large cohort somalier leaves out the pairs that look unrelated and were not declared to it: run somalier relate again with the same --groups")
 			}
 		}
@@ -171,12 +171,17 @@ func (j Judgement) entry(sample string, pair Pair) map[string]any {
 	return map[string]any{"sample": other, "declared": declared, j.Measure: number(pair.Measure), j.Amount: number(pair.Amount)}
 }
 
-func (j Judgement) Describe(pair Pair) string {
+func (j Judgement) Describe(pair Pair) exitcode.Text {
 	said := "are declared different individuals, and " + j.Source + " sees one"
 	if j.declaredSame(pair) {
 		said = "are declared the same individual, and " + j.Source + " sees two"
 	}
-	return fmt.Sprintf("%s and %s %s: %s %s, %s %s", pair.Samples[0], pair.Samples[1], said, j.Measure, number(pair.Measure), j.Amount, number(pair.Amount))
+	return exitcode.Say("%s %s: %s %s, %s %s", both(pair), exitcode.Public(said),
+		exitcode.Public(j.Measure), exitcode.Public(number(pair.Measure)), exitcode.Public(j.Amount), exitcode.Public(number(pair.Amount)))
+}
+
+func both(pair Pair) exitcode.Text {
+	return exitcode.Say("%s and %s", exitcode.Name(pair.Samples[0]), exitcode.Name(pair.Samples[1]))
 }
 
 func number(value float64) json.Number {
@@ -207,11 +212,12 @@ func individualsOf(groups [][]string) map[string]int {
 	return individuals
 }
 
-func (j Judgement) Unseen() string {
-	var declared, unseen, parts []string
+func (j Judgement) Unseen() exitcode.Text {
+	var declared, parts []exitcode.Text
+	var unseen []string
 	for _, pair := range j.Unevaluated {
 		if j.declaredSame(pair) {
-			declared = append(declared, pair.Samples[0]+" and "+pair.Samples[1])
+			declared = append(declared, both(pair))
 		}
 	}
 	for _, sample := range j.Samples() {
@@ -220,10 +226,10 @@ func (j Judgement) Unseen() string {
 		}
 	}
 	if len(declared) > 0 {
-		parts = append(parts, "declared the same individual: "+strings.Join(declared, ", "))
+		parts = append(parts, exitcode.Say("declared the same individual: %s", exitcode.Join(declared, ", ")))
 	}
 	if len(unseen) > 0 {
-		parts = append(parts, "with no pair evaluated: "+strings.Join(unseen, ", "))
+		parts = append(parts, exitcode.Say("with no pair evaluated: %s", exitcode.List[exitcode.Name](unseen)))
 	}
-	return strings.Join(parts, "; ")
+	return exitcode.Join(parts, "; ")
 }

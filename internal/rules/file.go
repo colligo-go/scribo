@@ -21,7 +21,7 @@ const (
 
 func Parse(content []byte) ([]Rule, error) {
 	if !utf8.Valid(content) {
-		return nil, exitcode.New(exitcode.File, exitcode.CodeInvalidRules, "the rules file is not valid UTF-8", "")
+		return nil, exitcode.New(exitcode.File, exitcode.CodeInvalidRules, exitcode.Say("the rules file is not valid UTF-8"), "")
 	}
 	var tables []map[string]string
 	var lines []int
@@ -75,8 +75,8 @@ func Parse(content []byte) ([]Rule, error) {
 	return parsed, nil
 }
 
-func invalid(line int, message, context string) *exitcode.Error {
-	return exitcode.New(exitcode.File, exitcode.CodeInvalidRules, fmt.Sprintf("line %d: %s", line, message), context)
+func invalid(line int, message string, context exitcode.Public) *exitcode.Error {
+	return exitcode.New(exitcode.File, exitcode.CodeInvalidRules, exitcode.Say("line %d: %s", line, message), context)
 }
 
 func isRuleHeader(line string) bool {

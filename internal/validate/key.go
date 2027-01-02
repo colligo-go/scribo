@@ -1,7 +1,6 @@
 package validate
 
 import (
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -31,7 +30,7 @@ func Key(table string, uniqueKeys [][]string, key db.Key) error {
 
 	if len(uniqueKeys) == 0 {
 		return exitcode.New(exitcode.Database, exitcode.CodeNoUniqueKey,
-			fmt.Sprintf("%s has no unique key", table),
+			exitcode.Say("%s has no unique key", exitcode.Public(table)),
 			"declare the key columns UNIQUE, for example UNIQUE(sample, replicate)")
 	}
 
@@ -42,12 +41,12 @@ func Key(table string, uniqueKeys [][]string, key db.Key) error {
 	if len(closestExtra) > 0 {
 		problems = append(problems, listOf(closestExtra, "is not part of it", "are not part of it"))
 	}
-	context := ""
+	var context exitcode.Public
 	if len(uniqueKeys) > 1 {
-		context = "unique keys: " + formatKeys(uniqueKeys)
+		context = exitcode.Public("unique keys: " + formatKeys(uniqueKeys))
 	}
 	return exitcode.New(exitcode.Database, exitcode.CodeKeyMismatch,
-		fmt.Sprintf("the key of %s is (%s); %s", table, strings.Join(closest, ", "), strings.Join(problems, "; ")),
+		exitcode.Say("the key of %s is (%s); %s", exitcode.Public(table), exitcode.List[exitcode.Public](closest), exitcode.Public(strings.Join(problems, "; "))),
 		context)
 }
 
@@ -61,7 +60,7 @@ func KeyInUse(table string, used []string, key db.Key) error {
 		return nil
 	}
 	return exitcode.New(exitcode.Database, exitcode.CodeKeyMismatch,
-		fmt.Sprintf("the records of %s are kept by (%s), not by (%s)", table, strings.Join(used, ", "), strings.Join(given, ", ")),
+		exitcode.Say("the records of %s are kept by (%s), not by (%s)", exitcode.Public(table), exitcode.List[exitcode.Public](used), exitcode.List[exitcode.Public](given)),
 		"it is the unique key Scribo used first; with another one, a row would have two histories")
 }
 

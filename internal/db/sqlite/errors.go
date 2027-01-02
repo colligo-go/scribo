@@ -36,13 +36,13 @@ func translate(err error) error {
 	switch driverErr.Code() & 0xff {
 	case resultBusy, resultLocked:
 		return exitcode.New(exitcode.System, exitcode.CodeDBBusy,
-			driverErr.Error(),
+			exitcode.Say("%v", driverErr),
 			"another process is writing to the database; a longer --busy-timeout waits for it")
 	case resultConstraint:
-		return exitcode.New(exitcode.Data, exitcode.CodeConstraintFailed, driverErr.Error(), "")
+		return exitcode.New(exitcode.Data, exitcode.CodeConstraintFailed, exitcode.Say("%v", driverErr), "")
 	case resultReadOnly, resultPerm, resultCantOpen:
-		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, driverErr.Error(), "")
+		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, exitcode.Say("%v", driverErr), "")
 	default:
-		return exitcode.New(exitcode.System, exitcode.CodeIOError, driverErr.Error(), "")
+		return exitcode.New(exitcode.System, exitcode.CodeIOError, exitcode.Say("%v", driverErr), "")
 	}
 }

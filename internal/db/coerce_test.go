@@ -116,7 +116,8 @@ func TestCoerceErrorMessage(t *testing.T) {
 	_, err := Coerce(c, Value{Raw: "abc"})
 
 	want := `Alignment_Rate is REAL and "abc" is not a number`
-	if err == nil || err.Error() != want {
+	var domain *exitcode.Error
+	if !errors.As(err, &domain) || domain.Message.Shown() != want {
 		t.Errorf("error = %v, want %q", err, want)
 	}
 }
@@ -155,8 +156,8 @@ func TestCoerceHints(t *testing.T) {
 			if !errors.As(err, &domain) {
 				t.Fatalf("Coerce(%q) = %v, want an error", tt.raw, err)
 			}
-			if domain.Context != tt.want {
-				t.Errorf("context = %q, want %q", domain.Context, tt.want)
+			if domain.Context.Shown() != tt.want {
+				t.Errorf("context = %q, want %q", domain.Context.Shown(), tt.want)
 			}
 		})
 	}

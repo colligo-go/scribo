@@ -88,7 +88,7 @@ func (b *Backend) checkTables(ctx context.Context, document string, tables ...db
 		}
 		if difference := firstDifference(actual, expected); difference != "" {
 			return exitcode.New(exitcode.Database, exitcode.CodeContractMismatch,
-				fmt.Sprintf("%s differs from %s: %s", table.Name, document, difference),
+				exitcode.Say("%s differs from %s: %s", exitcode.Public(table.Name), exitcode.Public(document), exitcode.Public(difference)),
 				"the database was created by an incompatible tool or version")
 		}
 	}

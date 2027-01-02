@@ -27,6 +27,6 @@ func run() int {
 	if err == nil {
 		return exitcode.OK
 	}
-	fmt.Fprint(os.Stderr, err.Format())
+	fmt.Fprint(os.Stderr, err.Format(exitcode.Text.Shown))
 	return err.Status
 }

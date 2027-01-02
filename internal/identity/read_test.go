@@ -142,7 +142,7 @@ func TestWhatIsNotTheFileIsRefused(t *testing.T) {
 	} {
 		err := tt.read(strings.NewReader(tt.content))
 		var domain *exitcode.Error
-		if !errors.As(err, &domain) || domain.Code != exitcode.CodeInvalidFormat || domain.Status != exitcode.File || !strings.Contains(domain.Message, tt.want) {
+		if !errors.As(err, &domain) || domain.Code != exitcode.CodeInvalidFormat || domain.Status != exitcode.File || !strings.Contains(domain.Message.Shown(), tt.want) {
 			t.Errorf("%.60q: %v, want invalid_format with %q", tt.content, err, tt.want)
 		}
 	}

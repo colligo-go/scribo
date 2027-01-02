@@ -2,7 +2,6 @@ package reader
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
@@ -76,7 +75,7 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 		}
 		if !exists {
 			return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeKeyNotFound,
-				"no record of "+req.Table+" has this key", "")
+				exitcode.Say("no record of %s has this key", exitcode.Public(req.Table)), "")
 		}
 	}
 
@@ -84,7 +83,7 @@ func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 	switch {
 	case !wroteHere:
 		return LogResult{}, exitcode.New(exitcode.Data, exitcode.CodeRunNotFound,
-			fmt.Sprintf("run %d wrote nothing to %s", req.AtRun, req.Table), "")
+			exitcode.Say("run %d wrote nothing to %s", req.AtRun, exitcode.Public(req.Table)), "")
 	case req.AtRun > 0:
 		result.State, result.Approximate = history.StateAt(rows, history.AtRow(lastOfRun))
 	case req.At != "":

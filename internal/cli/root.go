@@ -87,10 +87,10 @@ func typed(run handler) handler {
 		if errors.As(err, &domain) {
 			return domain
 		}
-		return exitcode.New(exitcode.System, exitcode.CodeInternal, err.Error(), "an error Scribo did not classify: this is a bug, please report it")
+		return exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("%v", err), "an error Scribo did not classify: this is a bug, please report it")
 	}
 }
 
 func usageError(err error) *exitcode.Error {
-	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, err.Error(), "run 'scribo --help' for usage")
+	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, exitcode.Say("%v", err), "run 'scribo --help' for usage")
 }

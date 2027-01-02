@@ -104,11 +104,11 @@ func TestJudgeSaysWhatWasNotCompared(t *testing.T) {
 	if names(got.Unevaluated) != "a-b b-c d-e" || strings.Join(got.Absent, " ") != "alone away gone" {
 		t.Errorf("not evaluated %q, absent %q", names(got.Unevaluated), got.Absent)
 	}
-	if want := "declared the same individual: a and b; with no pair evaluated: b, e"; got.Unseen() != want {
-		t.Errorf("Unseen = %q, want %q", got.Unseen(), want)
+	if want := "declared the same individual: a and b; with no pair evaluated: b, e"; got.Unseen().Shown() != want {
+		t.Errorf("Unseen = %q, want %q", got.Unseen().Shown(), want)
 	}
-	if got := judged(t, "", "a b 0 3", "a c 0 9000", "b c 0 9000"); got.Unseen() != "" {
-		t.Errorf("Unseen = %q, want nothing to add", got.Unseen())
+	if got := judged(t, "", "a b 0 3", "a c 0 9000", "b c 0 9000"); got.Unseen().Shown() != "" {
+		t.Errorf("Unseen = %q, want nothing to add", got.Unseen().Shown())
 	}
 }
 
@@ -128,7 +128,7 @@ func TestJudgeRefusesAFileThatCannotBeWhole(t *testing.T) {
 		}
 		_, err = Judge(compared(t, tt.rows...), groups)
 		var domain *exitcode.Error
-		if !errors.As(err, &domain) || domain.Code != exitcode.CodeInvalidFormat || domain.Message != tt.want {
+		if !errors.As(err, &domain) || domain.Code != exitcode.CodeInvalidFormat || domain.Message.Shown() != tt.want {
 			t.Errorf("%v: %v, want %q", tt.rows, err, tt.want)
 		}
 	}
@@ -142,7 +142,7 @@ func TestDescribeSaysWhatWasDeclaredAndWhatWasSeen(t *testing.T) {
 	}
 	var described []string
 	for _, pair := range got.Contradictions {
-		described = append(described, got.Describe(pair))
+		described = append(described, got.Describe(pair).Shown())
 	}
 	if !slices.Equal(described, want) {
 		t.Errorf("described %q\nwant %q", described, want)

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
@@ -65,10 +64,7 @@ The exit status is 3, with nondeterministic_change, when a cause is none, and
 			if err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
-			changes, err := reader.Diff(command.Context(), sqlite.New(), request, func(warning exitcode.Warning) {
-				fmt.Fprint(stderr, warning.Format())
-			})
+			changes, err := reader.Diff(command.Context(), sqlite.New(), request, warnings(command))
 			if err != nil {
 				return err
 			}
@@ -136,12 +132,12 @@ func nondeterministicError(changes []reader.Change) error {
 	if unexplained == 0 {
 		return nil
 	}
-	noun := "values"
+	noun := exitcode.Public("values")
 	if unexplained == 1 {
 		noun = "value"
 	}
 	return exitcode.New(exitcode.Data, exitcode.CodeNondeterministic,
-		fmt.Sprintf("%d %s changed with the same input and the same %s", unexplained, noun, db.VersionColumn),
+		exitcode.Say("%d %s changed with the same input and the same %s", unexplained, noun, exitcode.Public(db.VersionColumn)),
 		"what made it does not always give the same result, or something nobody declared changed")
 }
 

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"os"
 
@@ -145,11 +144,10 @@ func ingestIdentity(command *cobra.Command, args []string, options *globalOption
 	if err != nil {
 		return inputError(err, args[0])
 	}
-	stderr := command.ErrOrStderr()
 	return writer.Identity(command.Context(), sqlite.New(), writer.IdentityRequest{
 		DB: options.db, File: args[0], MadeAt: info.ModTime(), Comparison: comparison, Groups: groups,
 		BusyTimeout: options.busyTimeout, Run: runMeta(argvShape(command, args), ""),
-	}, func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) })
+	}, warnings(command))
 }
 
 func readNamed[T any](path string, read func(io.Reader) (T, error)) (T, error) {

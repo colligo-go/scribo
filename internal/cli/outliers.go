@@ -3,12 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/db/sqlite"
-	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/writer"
 	"github.com/spf13/cobra"
@@ -64,8 +62,7 @@ never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := warnings(command)
 			result, err := reader.Outliers(command.Context(), sqlite.New(), request, warn)
 			if err != nil {
 				return err

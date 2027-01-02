@@ -106,7 +106,7 @@ func TestAFileOutsideCustodyIsHashedAndSaysWhy(t *testing.T) {
 		name      string
 		statement string
 		prepare   func(t *testing.T, file string)
-		want      string
+		want      exitcode.Public
 	}{
 		{"superseded", "UPDATE files SET status = 'superseded', blake3_root = 'recorded'", nil, "its status in Colligo is superseded"},
 		{"never verified", "UPDATE files SET verified_size = NULL, blake3_root = 'recorded'", nil, "Colligo has not verified it"},
@@ -226,7 +226,7 @@ func TestInputsThatCannotBeRead(t *testing.T) {
 			}
 			_, err := ResolveFile(context.Background(), open(t, database), database, tt.path)
 			var domain *exitcode.Error
-			if !errors.As(err, &domain) || domain.Status != tt.status || domain.Code != tt.code || !strings.Contains(domain.Message, tt.path) {
+			if !errors.As(err, &domain) || domain.Status != tt.status || domain.Code != tt.code || !strings.Contains(domain.Message.Shown(), tt.path) {
 				t.Errorf("error = %v, want %s (%d) naming the path", err, tt.code, tt.status)
 			}
 		})
@@ -272,7 +272,7 @@ func TestHashStopsWithTheContextAndRefusesAFileThatChanges(t *testing.T) {
 		}}
 		_, err := hash(growing, path)
 		var domain *exitcode.Error
-		if !errors.As(err, &domain) || domain.Code != "io_error" || !strings.Contains(domain.Message, "changed while it was read") {
+		if !errors.As(err, &domain) || domain.Code != "io_error" || !strings.Contains(domain.Message.Shown(), "changed while it was read") {
 			t.Errorf("%s: error = %v", name, err)
 		}
 	}

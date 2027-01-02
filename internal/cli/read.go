@@ -3,7 +3,6 @@ package cli
 import (
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -40,7 +39,7 @@ func parseRead(options *globalOptions, flags *readFlags, name string, formats []
 		return reader.QueryRequest{}, err
 	}
 	if !contains(formats, flags.format) {
-		return reader.QueryRequest{}, usageFor(name, "--format must be %s, not %q", strings.Join(formats, ", "), flags.format)
+		return reader.QueryRequest{}, usageFor(name, "--format must be %s, not %q", exitcode.List[exitcode.Public](formats), flags.format)
 	}
 	fields, err := parseFields(flags.fields, name)
 	if err != nil {
@@ -106,7 +105,7 @@ func writeTable(out io.Writer, name string, result reader.QueryResult) error {
 
 func writeOutput(out io.Writer, content []byte) error {
 	if _, err := out.Write(content); err != nil {
-		return outputError(err, "the standard output")
+		return outputError(err, exitcode.Public("the standard output"))
 	}
 	return nil
 }
@@ -114,7 +113,7 @@ func writeOutput(out io.Writer, content []byte) error {
 func refuseExisting(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return exitcode.New(exitcode.File, exitcode.CodeFileExists,
-			fmt.Sprintf("%s already exists", path), "pass --overwrite to replace it")
+			exitcode.Say("%s already exists", path), "pass --overwrite to replace it")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return outputError(err, path)
 	}
@@ -160,14 +159,14 @@ func fillAndRename(temp *os.File, path string, content []byte) error {
 	return os.Rename(temp.Name(), path)
 }
 
-func outputError(err error, path string) error {
+func outputError(err error, where any) error {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
-			fmt.Sprintf("cannot write %s: permission denied", path), "the file and its directory must be writable")
+			exitcode.Say("cannot write %s: permission denied", where), "the file and its directory must be writable")
 	case errors.Is(err, fs.ErrNotExist):
 		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound,
-			fmt.Sprintf("the directory of %s does not exist", path), "")
+			exitcode.Say("the directory of %s does not exist", where), "")
 	}
-	return exitcode.New(exitcode.System, exitcode.CodeIOError, fmt.Sprintf("cannot write %s: %v", path, err), "")
+	return exitcode.New(exitcode.System, exitcode.CodeIOError, exitcode.Say("cannot write %s: %v", where, err), "")
 }

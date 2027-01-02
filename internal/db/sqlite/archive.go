@@ -59,9 +59,11 @@ func (a *archive) unchanged() error {
 		return classifyFileError(err, a.path)
 	}
 	if now.Size() != a.info.Size() || !now.ModTime().Equal(a.info.ModTime()) {
-		return exitcode.New(exitcode.System, exitcode.CodeDBBusy,
-			"the database changed while it was being read",
-			a.path+" was read without locks, because you cannot write to it or to its directory; run the command again")
+		return &exitcode.Error{
+			Status: exitcode.System, Code: exitcode.CodeDBBusy,
+			Message: exitcode.Say("the database changed while it was being read"),
+			Context: exitcode.Say("%s was read without locks, because you cannot write to it or to its directory; run the command again", a.path),
+		}
 	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"strings"
 
@@ -117,8 +116,7 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				}
 			}
 
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := warnings(command)
 			batch := writer.Batch{
 				DB:          options.db,
 				Table:       options.table,
@@ -142,8 +140,8 @@ breaks a rule refuses the whole report, and every such value is named.`,
 			if len(table.Skipped) > 0 {
 				warn(exitcode.Warning{
 					Code:    exitcode.CodeMetricsSkipped,
-					Message: fmt.Sprintf("%s: %d metrics left out: %s", options.table, len(table.Skipped), strings.Join(table.Skipped, ", ")),
-					Context: "their values are objects or lists, which have no column",
+					Message: exitcode.Say("%s: %d metrics left out: %s", exitcode.Public(options.table), len(table.Skipped), strings.Join(table.Skipped, ", ")),
+					Context: exitcode.Say("their values are objects or lists, which have no column"),
 				})
 			}
 			if unversioned != nil {

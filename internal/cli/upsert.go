@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 
@@ -107,8 +106,7 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 				return usageFor("upsert", "--format must be tsv or json, not %q", outputFormat)
 			}
 			request.Run = runMeta(argvShape(command, args), "")
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := warnings(command)
 			if dryRun {
 				changes, err := writer.DryRun(command.Context(), sqlite.New(), request, warn)
 				if err != nil {
@@ -211,12 +209,13 @@ func addField(values db.Values, key db.Key, name string, value db.Value) error {
 }
 
 func missingKeyHint(first string) *exitcode.Error {
-	example := "sample=S1"
+	var example any = exitcode.Public("sample=S1")
 	if name, _, ok := splitAssignment(first); ok && name != "" {
 		example = first
 	}
-	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, "--key is required",
-		"the record key goes in --key, for example --key "+example)
+	missing := usageFor("upsert", "--key is required")
+	missing.Context = exitcode.Say("the record key goes in --key, for example --key %s", example)
+	return missing
 }
 
 type dryRunLine struct {

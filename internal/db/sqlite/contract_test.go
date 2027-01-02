@@ -188,8 +188,8 @@ func TestDivergentToolRunsIsRefused(t *testing.T) {
 			if domain.Code != "contract_mismatch" || domain.Status != exitcode.Database {
 				t.Errorf("got status %d code %q, want %d contract_mismatch", domain.Status, domain.Code, exitcode.Database)
 			}
-			if !strings.Contains(domain.Message, variant.mention) {
-				t.Errorf("message %q does not mention %q", domain.Message, variant.mention)
+			if !strings.Contains(domain.Message.Shown(), variant.mention) {
+				t.Errorf("message %q does not mention %q", domain.Message.Shown(), variant.mention)
 			}
 			if after := schemaSnapshot(t, path); after != before {
 				t.Errorf("schema changed:\nbefore %s\nafter  %s", before, after)
@@ -233,8 +233,8 @@ func TestADivergentTableIsRefusedAmongTheOthers(t *testing.T) {
 
 			domain := openError(t, path)
 
-			if domain.Code != "contract_mismatch" || domain.Status != exitcode.Database || domain.Message != variant.mention {
-				t.Errorf("status %d code %q message %q, want %d contract_mismatch %q", domain.Status, domain.Code, domain.Message, exitcode.Database, variant.mention)
+			if domain.Code != "contract_mismatch" || domain.Status != exitcode.Database || domain.Message.Shown() != variant.mention {
+				t.Errorf("status %d code %q message %q, want %d contract_mismatch %q", domain.Status, domain.Code, domain.Message.Shown(), exitcode.Database, variant.mention)
 			}
 			if after := schemaSnapshot(t, path); after != before {
 				t.Errorf("schema changed:\nbefore %s\nafter  %s", before, after)

@@ -2,7 +2,6 @@ package reader
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -143,10 +142,10 @@ func linesOf(ctx context.Context, backend db.Backend, graph *provenance.Graph, r
 			return nil, err
 		}
 		lines, problem := sheetLines(sample, fastqs, graph.InvalidatedFile)
-		if problem != "" {
-			message := fmt.Sprintf("sample %s is not in the samplesheet", sample)
+		if !problem.IsZero() {
+			message := exitcode.Say("sample %s is not in the samplesheet", exitcode.Name(sample))
 			if len(lines) > 0 {
-				message = fmt.Sprintf("a file of sample %s is not in the samplesheet", sample)
+				message = exitcode.Say("a file of %s", message)
 			}
 			warn(exitcode.Warning{Code: exitcode.CodeSheetIncomplete, Message: message, Context: problem})
 		}

@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/writer"
 )
 
@@ -33,7 +34,7 @@ func parseInputs(declared []declaration, values db.Values) ([]writer.Input, erro
 	for _, declaration := range declared {
 		switch {
 		case declaration.text == "":
-			return nil, usageFor("upsert", "--%s needs a value", declaration.flag)
+			return nil, usageFor("upsert", "--%s needs a value", exitcode.Public(declaration.flag))
 		case declaration.flag == "input-field":
 			if !followed {
 				return nil, inputFieldAlone(field)

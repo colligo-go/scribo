@@ -155,7 +155,7 @@ func sweep(t *testing.T, write func(backend db.Backend, path string, warn func(e
 
 func closeWarned(warnings []exitcode.Warning) bool {
 	for _, warning := range warnings {
-		if warning.Code == exitcode.CodeInternal && strings.Contains(warning.Message, "the write was committed") {
+		if warning.Code == exitcode.CodeInternal && strings.Contains(warning.Message.Shown(), "the write was committed") {
 			return true
 		}
 	}
@@ -218,7 +218,7 @@ func TestEveryBackendFailureOfARefusedWriteWritesNoResult(t *testing.T) {
 			Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
 			Values: db.Values{"reads": {Raw: "11"}},
 			Inputs: []Input{{Path: bam}},
-		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message) })
+		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message.Shown()) })
 
 		if err == nil {
 			t.Fatalf("call %d (%s): an impossible value was accepted", failAt, backend.Failed)
@@ -323,7 +323,7 @@ func TestAFailedWriteWhoseRunCannotBeClosedKeepsItsOwnError(t *testing.T) {
 			DB: path, Table: "rnaseq_qc",
 			Key:    db.Key{"sample": {Raw: "S1"}, "replicate": {Raw: "1"}},
 			Values: db.Values{"note": {Raw: "b"}},
-		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message) })
+		}, func(w exitcode.Warning) { warnings = append(warnings, w.Message.Shown()) })
 
 		if !backend.Reached() {
 			if err != nil || !strings.Contains(strings.Join(warnings, "|"), "the write was committed") {

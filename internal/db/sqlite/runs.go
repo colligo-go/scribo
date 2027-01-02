@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -75,7 +74,7 @@ func (b *Backend) EndRun(ctx context.Context, runID int64, exitCode int) error {
 		}
 		if affected != 1 {
 			return exitcode.New(exitcode.System, exitcode.CodeInternal,
-				fmt.Sprintf("run %d is not an open Scribo run", runID), "")
+				exitcode.Say("run %d is not an open Scribo run", runID), "")
 		}
 		return nil
 	}))

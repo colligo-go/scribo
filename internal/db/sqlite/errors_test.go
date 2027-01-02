@@ -19,7 +19,7 @@ func requireCode(t *testing.T, err error, status int, code string) *exitcode.Err
 		t.Fatalf("error = %v, want an *exitcode.Error", err)
 	}
 	if domain.Status != status || domain.Code != code {
-		t.Errorf("got status %d code %q (%s), want %d %q", domain.Status, domain.Code, domain.Message, status, code)
+		t.Errorf("got status %d code %q (%s), want %d %q", domain.Status, domain.Code, domain.Message.Shown(), status, code)
 	}
 	return domain
 }
@@ -78,7 +78,7 @@ func TestTranslatePassesOtherErrorsThrough(t *testing.T) {
 	if translate(nil) != nil {
 		t.Error("translate(nil) is not nil")
 	}
-	typed := exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, "x", "")
+	typed := exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, exitcode.Say("x"), "")
 	if got := translate(typed); got != error(typed) {
 		t.Errorf("translate(typed) = %v", got)
 	}

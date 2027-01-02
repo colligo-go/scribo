@@ -96,7 +96,7 @@ const staleColumn = "_stale"
 func queryWithStaleness(ctx context.Context, backend db.Backend, req QueryRequest, predicates []db.Predicate, fields []string) (QueryResult, error) {
 	if slices.Contains(fields, staleColumn) {
 		return QueryResult{}, exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-			req.Table+" has a column named "+staleColumn+", the name --with-staleness gives to its own",
+			exitcode.Say("%s has a column named %s, the name --with-staleness gives to its own", exitcode.Public(req.Table), exitcode.Public(staleColumn)),
 			"leave it out with --fields")
 	}
 	graph, err := provenance.LoadGraph(ctx, backend)

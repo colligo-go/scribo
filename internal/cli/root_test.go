@@ -28,13 +28,13 @@ func rootWithChildren() *cobra.Command {
 		&cobra.Command{
 			Use: "wrapped",
 			RunE: func(*cobra.Command, []string) error {
-				return fmt.Errorf("opening: %w", exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, "not a number", ""))
+				return fmt.Errorf("opening: %w", exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, exitcode.Say("not a number"), ""))
 			},
 		},
 		&cobra.Command{
 			Use: "domain",
 			RunE: func(*cobra.Command, []string) error {
-				return exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, "not a number", "")
+				return exitcode.New(exitcode.Data, exitcode.CodeInvalidValue, exitcode.Say("not a number"), "")
 			},
 		},
 	)
@@ -90,7 +90,7 @@ func TestExecuteIsIdempotentOverTheSameTree(t *testing.T) {
 	root := rootWithChildren()
 	first := execute(context.Background(), root, []string{"untyped"})
 	second := execute(context.Background(), root, []string{"untyped"})
-	if first == nil || second == nil || first.Code != second.Code || first.Message != second.Message {
+	if first == nil || second == nil || first.Code != second.Code || first.Message.Shown() != second.Message.Shown() {
 		t.Errorf("first = %+v, second = %+v, want the same internal error", first, second)
 	}
 }

@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 func TestSuggestion(t *testing.T) {
 	columns := []string{"sample", "Alignment_Rate", "Mapped_Reads", "alignment_rate2"}
 	tests := []struct {
 		name string
-		want string
+		want exitcode.Public
 	}{
 		{"Alignment_rate", `did you mean "Alignment_Rate"?`},
 		{"alignment_rat", `did you mean "Alignment_Rate"?`},
@@ -40,7 +41,7 @@ func TestSuggestionListsAtMostTwentyColumns(t *testing.T) {
 		columns = append(columns, strings.Repeat(string(letter), 9))
 	}
 	got := Suggestion("0000000000", columns)
-	if listed := strings.Count(got, ",") + 1; listed != 20 {
+	if listed := strings.Count(string(got), ",") + 1; listed != 20 {
 		t.Errorf("listed %d columns, want 20: %s", listed, got)
 	}
 }
@@ -72,7 +73,7 @@ func TestSuggestionByPrefix(t *testing.T) {
 	tests := []struct {
 		name       string
 		candidates []string
-		want       string
+		want       exitcode.Public
 	}{
 		{"rnaseq", []string{"rnaseq_qc", "star_qc"}, `did you mean "rnaseq_qc"?`},
 		{"RNASEQ", []string{"rnaseq_qc"}, `did you mean "rnaseq_qc"?`},

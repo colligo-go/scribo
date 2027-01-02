@@ -65,8 +65,8 @@ func TestLinesOf(t *testing.T) {
 			if fmt.Sprint(lines) != tt.want {
 				t.Errorf("lines = %v, want %s", lines, tt.want)
 			}
-			if !strings.Contains(problem, tt.problem) || (tt.problem == "") != (problem == "") {
-				t.Errorf("problem = %q, want %q", problem, tt.problem)
+			if !strings.Contains(problem.Shown(), tt.problem) || (tt.problem == "") != problem.IsZero() {
+				t.Errorf("problem = %q, want %q", problem.Shown(), tt.problem)
 			}
 		})
 	}

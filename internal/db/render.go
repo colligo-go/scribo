@@ -28,7 +28,7 @@ func Render(x any) (Value, error) {
 		return Value{Raw: string(v)}, nil
 	default:
 		return Value{}, exitcode.New(exitcode.System, exitcode.CodeInternal,
-			fmt.Sprintf("cannot render a value of type %T", x), "")
+			exitcode.Say("cannot render a value of type %s", exitcode.Public(fmt.Sprintf("%T", x))), "")
 	}
 }
 
@@ -49,7 +49,7 @@ func CanonicalJSON(value any) (string, error) {
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
-		return "", exitcode.New(exitcode.System, exitcode.CodeInternal, "cannot encode a record: "+err.Error(), "")
+		return "", exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("cannot encode a record: %v", err), "")
 	}
 	return strings.TrimSuffix(buffer.String(), "\n"), nil
 }

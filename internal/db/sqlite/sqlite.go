@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -33,7 +32,7 @@ func New() *Backend {
 
 func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) error {
 	if b.db != nil {
-		return exitcode.New(exitcode.System, exitcode.CodeInternal, "backend already open", "")
+		return exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("backend already open"), "")
 	}
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -122,25 +121,25 @@ func (b *Backend) resolveAccess(file string, filesystem FSInfo, readOnly bool) (
 			return url.Values{"mode": {"rw"}}, nil
 		case frozen:
 			return nil, exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
-				fmt.Sprintf("%s-wal holds changes that are not in the database yet, and reading them on %s needs permission to write", filepath.Base(file), filesystem.Name),
+				exitcode.Say("%s-wal holds changes that are not in the database yet, and reading them on %s needs permission to write", filepath.Base(file), exitcode.Public(filesystem.Name)),
 				"copy the database and its -wal file to a local directory and read the copy")
 		}
 	}
 	if !filesystem.Local {
 		b.warnings = append(b.warnings, exitcode.Warning{
 			Code:    exitcode.CodeNetworkFilesystem,
-			Message: fmt.Sprintf("database on %s, not a filesystem known to be local: journal mode DELETE instead of WAL", filesystem.Name),
-			Context: "WAL corrupts a database that two machines open; if many jobs write at once, give them a longer --busy-timeout",
+			Message: exitcode.Say("database on %s, not a filesystem known to be local: journal mode DELETE instead of WAL", exitcode.Public(filesystem.Name)),
+			Context: exitcode.Say("WAL corrupts a database that two machines open; if many jobs write at once, give them a longer --busy-timeout"),
 		})
 	}
 	return url.Values{"mode": {"rw"}, "_journal_mode": {b.journalMode}}, nil
 }
 
 func withPath(err *exitcode.Error, path string) *exitcode.Error {
-	if err.Context != "" {
+	if err.Context.Shown() != "" {
 		return err
 	}
-	return exitcode.New(err.Status, err.Code, err.Message, path)
+	return &exitcode.Error{Status: err.Status, Code: err.Code, Message: err.Message, Context: exitcode.Say("%s", path)}
 }
 
 func (b *Backend) Close() error {
@@ -201,7 +200,7 @@ func (b *Backend) Tables(ctx context.Context) ([]string, error) {
 func (b *Backend) guard() error {
 	if b.txOpen {
 		return exitcode.New(exitcode.System, exitcode.CodeInternal,
-			"backend used while a transaction is open", "")
+			exitcode.Say("backend used while a transaction is open"), "")
 	}
 	return nil
 }
@@ -222,7 +221,7 @@ func tableExistsInAnyCase(ctx context.Context, q querier, table string) (bool, e
 func (b *Backend) begin(ctx context.Context) (*sql.Tx, error) {
 	if b.snapshot != nil {
 		return nil, exitcode.New(exitcode.System, exitcode.CodeInternal,
-			"a database opened to read cannot be written", "")
+			exitcode.Say("a database opened to read cannot be written"), "")
 	}
 	return b.db.BeginTx(ctx, nil)
 }

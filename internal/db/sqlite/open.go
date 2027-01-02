@@ -54,8 +54,10 @@ func connect(ctx context.Context, handle *sql.DB, busyTimeoutMS int) error {
 func verifyPragmas(conn sqlite.ExecQuerierContext, dsn string) error {
 	location, err := url.Parse(dsn)
 	if err != nil {
-		return exitcode.New(exitcode.System, exitcode.CodePragmaIneffective,
-			"cannot read the DSN back to verify the PRAGMAs", err.Error())
+		return &exitcode.Error{
+			Status: exitcode.System, Code: exitcode.CodePragmaIneffective,
+			Message: exitcode.Say("cannot read the DSN back to verify the PRAGMAs"), Context: exitcode.Say("%v", err),
+		}
 	}
 	query := location.Query()
 	for _, key := range verifiedPragmas {
@@ -69,9 +71,11 @@ func verifyPragmas(conn sqlite.ExecQuerierContext, dsn string) error {
 			return err
 		}
 		if got != want {
-			return exitcode.New(exitcode.System, exitcode.CodePragmaIneffective,
-				fmt.Sprintf("PRAGMA %s is %s, expected %s", name, got, want),
-				pathOf(location))
+			return &exitcode.Error{
+				Status: exitcode.System, Code: exitcode.CodePragmaIneffective,
+				Message: exitcode.Say("PRAGMA %s is %s, expected %s", exitcode.Public(name), exitcode.Public(got), exitcode.Public(want)),
+				Context: exitcode.Say("%s", pathOf(location)),
+			}
 		}
 	}
 	return nil
@@ -113,18 +117,15 @@ func pathOf(location *url.URL) string {
 }
 
 func classifyFileError(err error, path string) *exitcode.Error {
+	classified := &exitcode.Error{Status: exitcode.System, Code: exitcode.CodeIOError, Message: exitcode.Say("%v", err), Context: exitcode.Say("%s", path)}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return exitcode.New(exitcode.File, exitcode.CodeFileNotFound,
-			"database file or its directory does not exist",
-			path+": scribo opens an existing database and never creates one")
+		classified.Status, classified.Code = exitcode.File, exitcode.CodeFileNotFound
+		classified.Message = exitcode.Say("database file or its directory does not exist")
+		classified.Context = exitcode.Say("%s: scribo opens an existing database and never creates one", path)
 	case errors.Is(err, fs.ErrPermission):
-		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
-			"permission denied on the database file or its directory",
-			path)
-	default:
-		return exitcode.New(exitcode.System, exitcode.CodeIOError,
-			err.Error(),
-			path)
+		classified.Code = exitcode.CodePermissionDenied
+		classified.Message = exitcode.Say("permission denied on the database file or its directory")
 	}
+	return classified
 }

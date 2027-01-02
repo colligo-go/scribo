@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -24,7 +23,7 @@ const (
 
 type File struct {
 	Root       string
-	Unverified string
+	Unverified exitcode.Public
 }
 
 func ResolveFile(ctx context.Context, backend db.Backend, database, path string) (File, error) {
@@ -34,7 +33,7 @@ func ResolveFile(ctx context.Context, backend db.Backend, database, path string)
 	}
 	if !info.Mode().IsRegular() {
 		return File{}, exitcode.New(exitcode.File, exitcode.CodeInputNotFound,
-			fmt.Sprintf("input %s is not a regular file", path), "an input is one file: name each file of a directory")
+			exitcode.Say("input %s is not a regular file", exitcode.Path(path)), "an input is one file: name each file of a directory")
 	}
 	root, unverified, err := custody(ctx, backend, database, path, info)
 	if err != nil {
@@ -48,7 +47,7 @@ func ResolveFile(ctx context.Context, backend db.Backend, database, path string)
 	return File{Root: root, Unverified: unverified}, nil
 }
 
-func custody(ctx context.Context, backend db.Backend, database, path string, info fs.FileInfo) (string, string, error) {
+func custody(ctx context.Context, backend db.Backend, database, path string, info fs.FileInfo) (string, exitcode.Public, error) {
 	for _, relative := range relativePaths(database, path) {
 		file, found, err := backend.FileAt(ctx, relative)
 		if err != nil {
@@ -66,10 +65,10 @@ func custody(ctx context.Context, backend db.Backend, database, path string, inf
 	return "", "Colligo has no file at this path", nil
 }
 
-func whyUnverified(file db.File, info fs.FileInfo) string {
+func whyUnverified(file db.File, info fs.FileInfo) exitcode.Public {
 	switch {
 	case !db.UnderCustody(file.Status):
-		return "its status in Colligo is " + file.Status
+		return exitcode.Public("its status in Colligo is " + file.Status)
 	case file.Root == "" || file.Verified == nil:
 		return "Colligo has not verified it"
 	case !unchanged(*file.Verified, info):
@@ -139,7 +138,7 @@ func hash(ctx context.Context, path string) (string, error) {
 	}
 	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 		return "", exitcode.New(exitcode.System, exitcode.CodeIOError,
-			fmt.Sprintf("input %s changed while it was read", path), "wait for the step that writes it to end")
+			exitcode.Say("input %s changed while it was read", exitcode.Path(path)), "wait for the step that writes it to end")
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
@@ -147,9 +146,9 @@ func hash(ctx context.Context, path string) (string, error) {
 func fileError(path string, err error) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
-		return exitcode.New(exitcode.File, exitcode.CodeInputNotFound, fmt.Sprintf("input %s does not exist", path), "")
+		return exitcode.New(exitcode.File, exitcode.CodeInputNotFound, exitcode.Say("input %s does not exist", exitcode.Path(path)), "")
 	case errors.Is(err, fs.ErrPermission):
-		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, fmt.Sprintf("input %s cannot be read", path), "")
+		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied, exitcode.Say("input %s cannot be read", exitcode.Path(path)), "")
 	}
-	return exitcode.New(exitcode.System, exitcode.CodeIOError, fmt.Sprintf("cannot read input %s: %v", path, err), "")
+	return exitcode.New(exitcode.System, exitcode.CodeIOError, exitcode.Say("cannot read input %s: %v", exitcode.Path(path), err), "")
 }

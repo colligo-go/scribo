@@ -2,9 +2,7 @@ package writer
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -56,7 +54,7 @@ func recordIdentity(ctx context.Context, backend db.Backend, req IdentityRequest
 	for _, pair := range judged.Contradictions {
 		warn(exitcode.Warning{
 			Code: exitcode.CodeIdentityMismatch, Message: judged.Describe(pair),
-			Context: "the FASTQs of both are marked, and scribo stale lists the results made from them",
+			Context: exitcode.Say("the FASTQs of both are marked, and scribo stale lists the results made from them"),
 		})
 	}
 	notCompared(judged, standing, req.File, warn)
@@ -94,7 +92,7 @@ func judge(ctx context.Context, backend db.Backend, req IdentityRequest) (identi
 	for i, group := range req.Groups {
 		var err error
 		if groups[i], err = resolve(group); err != nil {
-			return identity.Judgement{}, exitcode.In("--groups", err)
+			return identity.Judgement{}, exitcode.In(exitcode.Public("--groups"), err)
 		}
 	}
 	judged, err := identity.Judge(comparison, groups)
@@ -126,12 +124,12 @@ func planIdentity(ctx context.Context, backend db.Backend, req IdentityRequest, 
 		}
 		paths, err := pathsOf(req.DB, fastqs, req.MadeAt, "fetch it with Colligo: a signal is about the bytes of a file")
 		if err != nil {
-			return nil, exitcode.In(sample, err)
+			return nil, exitcode.In(exitcode.Name(sample), err)
 		}
 		plan := identityPlan{sample: sample, roots: make([]string, len(paths))}
 		for i, path := range paths {
 			if plan.roots[i], err = rootOf(ctx, backend, req.DB, path, warn); err != nil {
-				return nil, exitcode.In(sample, err)
+				return nil, exitcode.In(exitcode.Name(sample), err)
 			}
 		}
 		planned = append(planned, plan)
@@ -180,20 +178,20 @@ func writeIdentity(ctx context.Context, backend db.Backend, judged identity.Judg
 }
 
 func notCompared(judged identity.Judgement, standing []string, file string, warn func(exitcode.Warning)) {
-	say := func(message, context string) {
+	say := func(message, context exitcode.Text) {
 		warn(exitcode.Warning{Code: exitcode.CodeNotEvaluated, Message: message, Context: context})
 	}
 	if len(judged.Pairs) == 0 {
-		say(file+" compares no samples", "")
+		say(exitcode.Say("%s compares no samples", file), exitcode.Text{})
 	}
 	if len(judged.Unevaluated) > 0 {
-		say(fmt.Sprintf("%s: %d of its %d pairs not evaluated, %s", file, len(judged.Unevaluated), len(judged.Pairs), judged.TooLittle), judged.Unseen())
+		say(exitcode.Say("%s: %d of its %d pairs not evaluated, %s", file, len(judged.Unevaluated), len(judged.Pairs), judged.TooLittle), judged.Unseen())
 	}
 	if len(judged.Absent) > 0 {
-		say(fmt.Sprintf("%s: declared in --groups and not in %s", strings.Join(judged.Absent, ", "), file), "")
+		say(exitcode.Say("%s: declared in --groups and not in %s", exitcode.List[exitcode.Name](judged.Absent), file), exitcode.Text{})
 	}
 	if len(standing) > 0 {
-		say(fmt.Sprintf("%s: the identity_mismatch of before stays, because %s does not evaluate every pair behind it again", strings.Join(standing, ", "), file),
-			"it is taken back when each of those pairs is compared again, with enough data, and agrees with --groups")
+		say(exitcode.Say("%s: the identity_mismatch of before stays, because %s does not evaluate every pair behind it again", exitcode.List[exitcode.Name](standing), file),
+			exitcode.Say("it is taken back when each of those pairs is compared again, with enough data, and agrees with --groups"))
 	}
 }

@@ -133,8 +133,8 @@ func TestDivergentHistoryTableIsRefused(t *testing.T) {
 
 			domain := requireCode(t, err, exitcode.Database, "contract_mismatch")
 			for _, want := range []string{"SPEC §4", variant.mention} {
-				if !strings.Contains(domain.Message, want) {
-					t.Errorf("message %q does not mention %q", domain.Message, want)
+				if !strings.Contains(domain.Message.Shown(), want) {
+					t.Errorf("message %q does not mention %q", domain.Message.Shown(), want)
 				}
 			}
 			if after := schemaSnapshot(t, path); after != before {

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -61,13 +60,10 @@ nothing is. stale never writes to the database.`,
 			if err := checkStale(command, options, flags); err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
 			request := reader.StaleRequest{
 				DB: options.db, Table: options.table, Samplesheet: flags.samplesheet != "", BusyTimeout: options.busyTimeout,
 			}
-			result, err := reader.Stale(command.Context(), sqlite.New(), request, func(warning exitcode.Warning) {
-				fmt.Fprint(stderr, warning.Format())
-			})
+			result, err := reader.Stale(command.Context(), sqlite.New(), request, warnings(command))
 			if err != nil {
 				return err
 			}
@@ -118,7 +114,7 @@ func checkStale(command *cobra.Command, options *globalOptions, flags *staleFlag
 		return usageFor("stale", "--samplesheet needs a path")
 	}
 	if flags.template != rnaseq {
-		return usageFor("stale", "--samplesheet needs --template %s, not %q", rnaseq, flags.template)
+		return usageFor("stale", "--samplesheet needs --template %s, not %q", exitcode.Public(rnaseq), flags.template)
 	}
 	if flags.overwrite {
 		return nil
@@ -132,9 +128,9 @@ func staleError(records int) error {
 	case 0:
 		return nil
 	case 1:
-		return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, "1 record is stale", context)
+		return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, exitcode.Say("1 record is stale"), context)
 	}
-	return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, fmt.Sprintf("%d records are stale", records), context)
+	return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, exitcode.Say("%d records are stale", records), context)
 }
 
 func writeSamplesheet(path, database string, lines []reader.SheetLine) error {

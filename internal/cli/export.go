@@ -2,10 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
 
 	"github.com/colligo-go/scribo/internal/db/sqlite"
-	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
 )
@@ -49,10 +47,7 @@ sees half a file. export never writes to the database.`,
 					return err
 				}
 			}
-			stderr := command.ErrOrStderr()
-			result, err := reader.Query(command.Context(), sqlite.New(), request, func(warning exitcode.Warning) {
-				fmt.Fprint(stderr, warning.Format())
-			})
+			result, err := reader.Query(command.Context(), sqlite.New(), request, warnings(command))
 			if err != nil {
 				return err
 			}

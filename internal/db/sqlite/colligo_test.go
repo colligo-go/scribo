@@ -68,8 +68,8 @@ func TestResolveSampleRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := tt.backend(t).ResolveSample(context.Background(), tt.ref)
-			if domain := requireCode(t, err, tt.status, tt.code); !strings.Contains(domain.Message+"\n"+domain.Context, tt.mention) {
-				t.Errorf("message %q context %q, want %q", domain.Message, domain.Context, tt.mention)
+			if domain := requireCode(t, err, tt.status, tt.code); !strings.Contains(domain.Message.Shown()+"\n"+domain.Context.Shown(), tt.mention) {
+				t.Errorf("message %q context %q, want %q", domain.Message.Shown(), domain.Context.Shown(), tt.mention)
 			}
 		})
 	}

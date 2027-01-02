@@ -3,10 +3,8 @@ package reader
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"slices"
-	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
@@ -67,7 +65,7 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 	}
 
 	var result OutliersResult
-	var small, flat []string
+	var small, flat []exitcode.Text
 	for _, group := range groups {
 		if len(group.values) < smallestGroup {
 			small = append(small, group.describe(req))
@@ -79,17 +77,17 @@ func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		}
 		result.Outliers = append(result.Outliers, found...)
 	}
-	notEvaluated(warn, small, fmt.Sprintf("fewer than %d values of %s", smallestGroup, req.Field))
-	notEvaluated(warn, flat, fmt.Sprintf("more than half of the values of %s are the same", req.Field))
+	notEvaluated(warn, exitcode.Join(small, ", "), exitcode.Say("fewer than %d values of %s", smallestGroup, exitcode.Public(req.Field)))
+	notEvaluated(warn, exitcode.Join(flat, ", "), exitcode.Say("more than half of the values of %s are the same", exitcode.Public(req.Field)))
 	if req.Signals {
 		result.Signals, err = signalsOf(ctx, backend, req, result.Outliers, warn)
 	}
 	return result, err
 }
 
-func notEvaluated(warn func(exitcode.Warning), names []string, reason string) {
-	if len(names) > 0 {
-		warn(exitcode.Warning{Code: exitcode.CodeNotEvaluated, Message: strings.Join(names, ", ") + ": not evaluated, " + reason})
+func notEvaluated(warn func(exitcode.Warning), names, reason exitcode.Text) {
+	if !names.IsZero() {
+		warn(exitcode.Warning{Code: exitcode.CodeNotEvaluated, Message: exitcode.Say("%s: not evaluated, %s", names, reason)})
 	}
 }
 
@@ -114,7 +112,8 @@ func groupsOf(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		return nil, err
 	}
 	if !db.IsNumeric(columns[req.Field]) {
-		return nil, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison, req.Field+" is not a numeric column, so it has no median", "")
+		return nil, exitcode.New(exitcode.Database, exitcode.CodeUntypedComparison,
+			exitcode.Say("%s is not a numeric column, so it has no median", exitcode.Public(req.Field)), "")
 	}
 	names, err := keyInUse(ctx, backend, req.Table)
 	if err != nil {
@@ -155,7 +154,7 @@ func groupsOf(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 		}
 		named[name].values = append(named[name].values, observation{provenance.Record{Table: req.Table, Key: recordKey}, value, exact})
 	}
-	notEvaluated(warn, unreadable, req.Field+" does not hold a number")
+	notEvaluated(warn, exitcode.List[exitcode.Key](unreadable), exitcode.Say("%s does not hold a number", exitcode.Public(req.Field)))
 	return groups, nil
 }
 
@@ -174,14 +173,14 @@ func keyInUse(ctx context.Context, backend db.Backend, table string) ([]string, 
 	return unique[0], nil
 }
 
-func (g *group) describe(req OutliersRequest) string {
+func (g *group) describe(req OutliersRequest) exitcode.Text {
 	switch {
 	case req.GroupBy == "":
-		return req.Table
+		return exitcode.Say("%s", exitcode.Public(req.Table))
 	case g.name.IsNull:
-		return req.GroupBy + " NULL"
+		return exitcode.Say("%s NULL", exitcode.Public(req.GroupBy))
 	}
-	return req.GroupBy + " " + g.name.Raw
+	return exitcode.Say("%s %s", exitcode.Public(req.GroupBy), exitcode.Name(g.name.Raw))
 }
 
 func (g *group) outliers(limit *big.Rat) (found []Outlier, spread bool) {
@@ -268,9 +267,9 @@ func signalsOf(ctx context.Context, backend db.Backend, req OutliersRequest, fou
 	return signals, nil
 }
 
-func unmarked(warn func(exitcode.Warning), records []string, reason string) {
+func unmarked(warn func(exitcode.Warning), records []string, reason exitcode.Public) {
 	if len(records) > 0 {
-		warn(exitcode.Warning{Code: exitcode.CodeOutlierUnmarked, Message: strings.Join(records, ", ") + ": no input marked, " + reason})
+		warn(exitcode.Warning{Code: exitcode.CodeOutlierUnmarked, Message: exitcode.Say("%s: no input marked, %s", exitcode.List[exitcode.Key](records), reason)})
 	}
 }
 

@@ -11,9 +11,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func usageFor(command, format string, args ...any) *exitcode.Error {
+func usageFor(command string, format exitcode.Public, args ...any) *exitcode.Error {
 	return exitcode.New(exitcode.Usage, exitcode.CodeUsage,
-		fmt.Sprintf(format, args...), fmt.Sprintf("run 'scribo %s --help' for usage", command))
+		exitcode.Say(format, args...), exitcode.Public("run 'scribo "+command+" --help' for usage"))
+}
+
+func warnings(command *cobra.Command) func(exitcode.Warning) {
+	stderr := command.ErrOrStderr()
+	return func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format(exitcode.Text.Shown)) }
 }
 
 func splitAssignment(text string) (string, string, bool) {

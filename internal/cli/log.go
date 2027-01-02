@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"sort"
 	"strconv"
@@ -69,8 +68,7 @@ a NULL as ∅. log never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			stderr := command.ErrOrStderr()
-			warn := func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format()) }
+			warn := warnings(command)
 			result, err := reader.Log(command.Context(), sqlite.New(), request, warn)
 			if err != nil {
 				return err
@@ -82,8 +80,8 @@ a NULL as ∅. log never writes to the database.`,
 			for _, name := range result.Approximate {
 				warn(exitcode.Warning{
 					Code:    exitcode.CodeHistoryApproximate,
-					Message: fmt.Sprintf("state of %s at %s is approximate", name, label),
-					Context: "a change made outside Scribo was found later; the moment it happened is unknown",
+					Message: exitcode.Say("state of %s at %s is approximate", exitcode.Public(name), exitcode.Public(label)),
+					Context: exitcode.Say("a change made outside Scribo was found later; the moment it happened is unknown"),
 				})
 			}
 			return writeLog(command.OutOrStdout(), result, at != "", format, withRuns)

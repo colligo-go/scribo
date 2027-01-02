@@ -281,8 +281,8 @@ func TestOpenToReadAFolder(t *testing.T) {
 	err := backend.Open(context.Background(), folder, db.OpenOptions{ReadOnly: true})
 
 	domain := requireCode(t, err, exitcode.System, "io_error")
-	if !strings.Contains(domain.Message, "is a directory") {
-		t.Errorf("message %q does not say that it is a directory", domain.Message)
+	if !strings.Contains(domain.Message.Shown(), "is a directory") {
+		t.Errorf("message %q does not say that it is a directory", domain.Message.Shown())
 	}
 }
 
