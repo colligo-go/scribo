@@ -20,7 +20,11 @@ func networkFS(string) (FSInfo, error) { return FSInfo{Name: "nfs"}, nil }
 
 func newDatabaseFile(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "study.db")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "study.db")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

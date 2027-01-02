@@ -12,9 +12,9 @@ import (
 func filesIn(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() {
-			files[path] = string(readBytes(t, path))
+			files[name] = string(readBytes(t, filepath.Join(dir, name)))
 		}
 		return err
 	})

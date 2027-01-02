@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/place"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/validate"
 	"github.com/spf13/cobra"
@@ -120,10 +121,27 @@ func refuseExisting(path string) error {
 	return nil
 }
 
-func writeFileAtomic(path string, content []byte) error {
+func (o *globalOptions) writeFile(path string, content []byte, warn func(exitcode.Warning)) error {
+	study, _ := o.backend.Study()
+	if study.Restricted {
+		warnings, err := place.CheckOutput(path, place.Allowed{SyncedPath: o.open.AllowSyncedPath})
+		if err != nil {
+			return outputError(err, path)
+		}
+		for _, warning := range warnings {
+			warn(warning)
+		}
+	}
+	return writeFileAtomic(path, content, study.Restricted)
+}
+
+func writeFileAtomic(path string, content []byte, onlyForMe bool) error {
 	mode, overwrite := fs.FileMode(0o666), false
 	if info, err := os.Stat(path); err == nil {
 		mode, overwrite = info.Mode().Perm(), true
+	}
+	if onlyForMe {
+		mode = 0o600
 	}
 	name := "." + filepath.Base(path) + ".scribo-" + rand.Text()[:10]
 	temp, err := os.OpenFile(filepath.Join(filepath.Dir(path), name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -160,7 +178,10 @@ func fillAndRename(temp *os.File, path string, content []byte) error {
 }
 
 func outputError(err error, where any) error {
+	var domain *exitcode.Error
 	switch {
+	case errors.As(err, &domain):
+		return domain
 	case errors.Is(err, fs.ErrPermission):
 		return exitcode.New(exitcode.System, exitcode.CodePermissionDenied,
 			exitcode.Say("cannot write %s: permission denied", where), "the file and its directory must be writable")

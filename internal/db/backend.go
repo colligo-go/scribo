@@ -15,6 +15,11 @@ type OpenOptions struct {
 	// Restricted takes the study for restricted, whatever the database says.
 	Restricted bool
 
+	// AllowSyncedPath and AllowInsecurePermissions open a restricted study where
+	// CONTRACT.md §2 refuses it, with a warning.
+	AllowSyncedPath          bool
+	AllowInsecurePermissions bool
+
 	// ReadOnly makes every read until Close see the database at one moment, and
 	// a write an internal error.
 	ReadOnly bool

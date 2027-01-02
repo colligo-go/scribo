@@ -18,6 +18,13 @@ const (
 )
 
 func storedJournalMode(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return "", errors.New("it is not a regular file")
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err

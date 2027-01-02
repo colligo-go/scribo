@@ -40,6 +40,8 @@ func newRootCommand() (*cobra.Command, *globalOptions) {
 	root.PersistentFlags().StringVar(&options.table, "table", "", "name of the data table")
 	root.PersistentFlags().IntVar(&options.open.BusyTimeout, "busy-timeout", 5000, "milliseconds to wait for a lock held by another process")
 	root.PersistentFlags().BoolVar(&options.open.Restricted, "restricted", false, "treat the study as restricted, also when it is recorded as public")
+	root.PersistentFlags().BoolVar(&options.open.AllowSyncedPath, "allow-synced-path", false, "accept a restricted study in a folder that is copied to a cloud")
+	root.PersistentFlags().BoolVar(&options.open.AllowInsecurePermissions, "allow-insecure-permissions", false, "accept a restricted study that others may read or change")
 	root.AddCommand(newUpsertCommand(options))
 	root.AddCommand(newLogCommand(options))
 	root.AddCommand(newQueryCommand(options))

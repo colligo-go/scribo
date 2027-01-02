@@ -54,6 +54,7 @@ const (
 	CodeInvalidFormat      = "invalid_format"
 	CodeBatchFailed        = "batch_failed"
 	CodeSyncedPath         = "synced_path"
+	CodeInsecurePerms      = "insecure_permissions"
 	CodeRunNotFound        = "run_not_found"
 	CodeToolVersionUnknown = "tool_version_unknown"
 	CodeFileExists         = "file_exists"

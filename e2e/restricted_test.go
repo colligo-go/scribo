@@ -87,6 +87,8 @@ var toldOf = map[string]func(t *testing.T, study patients) result{
 			study.args = append(study.args, "--restricted")
 		}
 		study.path = newDB(t, patientTable)
+		changeMode(t, study.path, 0o600)
+		changeMode(t, filepath.Dir(study.path), 0o700)
 		return study.upsert("--sample", "patient-7", "note=x")
 	},
 	"restricted_study": func(_ *testing.T, study patients) result {
@@ -165,6 +167,14 @@ var toldOf = map[string]func(t *testing.T, study patients) result{
 		}
 		return study.upsert("--key", "sample=x", "--input", secret, "note=x")
 	},
+	"insecure_permissions": func(t *testing.T, study patients) result {
+		changeMode(t, study.path, 0o640)
+		return study.run("query", "--table", "rnaseq_qc")
+	},
+	"synced_path": func(t *testing.T, study patients) result {
+		study.path = linkIn(t, study.file("Dropbox"), study.path)
+		return study.run("query", "--table", "rnaseq_qc")
+	},
 	"io_error": func(t *testing.T, study patients) result {
 		half := study.file("patient-7.db")
 		content := readBytes(t, study.path)
@@ -228,7 +238,6 @@ var toldOf = map[string]func(t *testing.T, study patients) result{
 var notToldOf = map[string]string{
 	"ambiguous_key":      "a table without a unique key is refused before",
 	"batch_failed":       "nothing gives it yet",
-	"synced_path":        "nothing gives it yet",
 	"pragma_ineffective": "only a driver that ignores a PRAGMA gives it, and no name is in it",
 	"interrupted":        "its text is always the same, and TestSignalEndsAWaitingUpsertCleanly compares it whole",
 	"network_filesystem": "the disk of a test is local, and only the name of the filesystem is in it",
@@ -236,7 +245,35 @@ var notToldOf = map[string]string{
 	"identity_mismatch":  "the identity of samples is refused in a restricted study",
 }
 
-var onlyWhenRestricted = []string{"restricted_study"}
+var onlyWhenRestricted = []string{"restricted_study", "insecure_permissions", "synced_path"}
+
+func changeMode(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func modeOf(t *testing.T, path string) string {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%04o", info.Mode().Perm())
+}
+
+func linkIn(t *testing.T, folder, path string) string {
+	t.Helper()
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(folder, "patient-7.db")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
 
 func namesIn(text string, study patients) []string {
 	var names []string
@@ -402,4 +439,110 @@ func TestLookingForTheClassOfAStudyChangesNothing(t *testing.T) {
 	requireFailure(t, study.upsert("--patient-7"), 1, "usage")
 
 	requireSameFiles(t, filepath.Dir(study.path), before)
+}
+
+func TestNoCommandOpensARestrictedStudyThatOthersReach(t *testing.T) {
+	t.Parallel()
+	study := patientStudy(t, "restricted")
+	study.saved("--key", "sample=patient-7", "Mapped_Reads=1")
+	directory := filepath.Dir(study.path)
+	changeMode(t, directory, 0o710)
+	before := filesIn(t, directory)
+	report := writeTemp(t, "multiqc_data.json", golden(t, multiqcFixture))
+
+	commands := [][]string{
+		{"query", "--table", "rnaseq_qc"},
+		{"export", "--table", "rnaseq_qc", "--out", study.file("patient-7.tsv")},
+		{"log", "--table", "rnaseq_qc", "--key", "sample=patient-7"},
+		{"stale", "--samplesheet", study.file("patient-7.csv"), "--template", "nfcore-rnaseq"},
+		{"diff", "--table", "rnaseq_qc", "--run", "4", "--run", "5"},
+		{"outliers", "--table", "rnaseq_qc", "--field", "Mapped_Reads"},
+		{"upsert", "--table", "rnaseq_qc", "--key", "sample=patient-7", "note=x"},
+		{"upsert", "--table", "rnaseq_qc", "--key", "sample=patient-7", "note=x", "--dry-run"},
+		{"ingest", "multiqc", "--table", "rnaseq_qc", report},
+		{"ingest", "somalier", "--groups", writeTemp(t, "groups.csv", ""), somalierPairs(t, "1 2 0.99 9000")},
+	}
+	for _, args := range commands {
+		got := study.run(args...)
+		requireFailure(t, got, 5, "insecure_permissions")
+		if names := namesIn(got.Stderr, study); names != nil {
+			t.Errorf("%s: stderr holds %q:\n%s", args[0], names, got.Stderr)
+		}
+	}
+	requireSameFiles(t, directory, before)
+
+	study.args = []string{"--allow-insecure-permissions"}
+	got := study.upsert("--key", "sample=patient-7", "note=x")
+	requireWarnings(t, got, "insecure_permissions")
+	if shape := scalar(t, study.path, "SELECT argv_shape FROM tool_runs ORDER BY id DESC LIMIT 1"); !strings.Contains(shape, "allow-insecure-permissions") {
+		t.Errorf("argv_shape = %s, want the flag that opened the study", shape)
+	}
+}
+
+func TestAFolderOfTheUserIsCopiedToACloudToo(t *testing.T) {
+	t.Parallel()
+	study := patientStudy(t, "restricted")
+	variable := "COLLIGO_SYNC_DIRS=/nowhere" + string(filepath.ListSeparator) + filepath.Dir(study.path)
+	args := []string{"upsert", "--db", study.path, "--table", "rnaseq_qc", "--key", "sample=patient-7", "note=x"}
+
+	requireFailure(t, runScriboWith(variable, args...), 5, "synced_path")
+
+	requireWarnings(t, runScriboWith(variable, append(args, "--allow-synced-path")...), "synced_path")
+	if shape := scalar(t, study.path, "SELECT argv_shape FROM tool_runs ORDER BY id DESC LIMIT 1"); !strings.Contains(shape, "allow-synced-path") {
+		t.Errorf("argv_shape = %s, want the flag that opened the study", shape)
+	}
+}
+
+func TestAFileMadeFromARestrictedStudyIsForItsOwnerAlone(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ classification, replaced string }{{"restricted", "0600"}, {"public", "0640"}} {
+		study := patientStudy(t, tt.classification)
+		study.saved("--sample", "SRR0000003", "--input", study.file(thirdFastq), "Mapped_Reads=20")
+		for name, args := range map[string][]string{
+			"export":      {"export", "--table", "rnaseq_qc", "--out"},
+			"samplesheet": {"stale", "--template", "nfcore-rnaseq", "--samplesheet"},
+		} {
+			out := filepath.Join(t.TempDir(), "out")
+			if got := study.run(append(args, out)...); got.ExitCode != 0 && got.ExitCode != 3 {
+				t.Fatalf("%+v", got)
+			}
+			if mode := modeOf(t, out); (mode == "0600") != (tt.classification == "restricted") {
+				t.Errorf("%s of a %s study: mode %s", name, tt.classification, mode)
+			}
+			changeMode(t, out, 0o640)
+			if got := study.run(append(args, out, "--overwrite")...); got.ExitCode != 0 && got.ExitCode != 3 {
+				t.Fatalf("%+v", got)
+			}
+			if mode := modeOf(t, out); mode != tt.replaced {
+				t.Errorf("%s of a %s study over a file of mode 0640: mode %s, want %s", name, tt.classification, mode, tt.replaced)
+			}
+		}
+	}
+}
+
+func TestAFileMadeFromARestrictedStudyIsNotWrittenWhereItIsCopied(t *testing.T) {
+	t.Parallel()
+	study := patientStudy(t, "restricted")
+	study.saved("--key", "sample=patient-7", "note=x")
+	cloud := filepath.Join(t.TempDir(), "OneDrive - Hospital")
+	if err := os.Mkdir(cloud, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(cloud, "patient-7.tsv")
+
+	got := study.run("export", "--table", "rnaseq_qc", "--out", out)
+	requireFailure(t, got, 5, "synced_path")
+	if names := namesIn(got.Stderr, study); names != nil || strings.Contains(got.Stderr, cloud) {
+		t.Errorf("stderr names the place: %s", got.Stderr)
+	}
+	if files := filesIn(t, cloud); len(files) != 0 {
+		t.Errorf("the folder has %v, want nothing", files)
+	}
+
+	requireWarnings(t, study.run("export", "--table", "rnaseq_qc", "--out", out, "--allow-synced-path"), "synced_path")
+	if content := readFile(t, out); !strings.Contains(content, "patient-7") {
+		t.Errorf("the file has %q, want the record", content)
+	}
+	public := patientStudy(t, "public")
+	requireSuccess(t, public.run("export", "--table", "rnaseq_qc", "--out", filepath.Join(cloud, "public.tsv")))
 }

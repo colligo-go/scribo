@@ -39,6 +39,21 @@ func buildDSN(absPath string, access url.Values, busyTimeoutMS int) string {
 	return location.String()
 }
 
+func openHandle(ctx context.Context, file string, access url.Values, busyTimeoutMS int) (*sql.DB, error) {
+	handle, err := sql.Open("sqlite", buildDSN(file, access, busyTimeoutMS))
+	if err != nil {
+		return nil, err
+	}
+	handle.SetMaxOpenConns(1)
+	handle.SetMaxIdleConns(1)
+	handle.SetConnMaxLifetime(0)
+	if err := connect(ctx, handle, busyTimeoutMS); err != nil {
+		handle.Close()
+		return nil, err
+	}
+	return handle, nil
+}
+
 // connect does the waiting itself: SQLite ignores busy_timeout for the lock
 // that a change of journal mode needs.
 func connect(ctx context.Context, handle *sql.DB, busyTimeoutMS int) error {

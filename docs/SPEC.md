@@ -25,6 +25,7 @@ scribo/
 │   ├── rules/              scribo.rules.toml and its checks
 │   ├── multiqc/            multiqc_data.json
 │   ├── identity/           the files of somalier and NGSCheckMate, against the declared individuals
+│   ├── place/              whether a restricted study is where nobody but its owner reaches it
 │   ├── db/                 the Backend interface, values and affinity, the DDL of CONTRACT.md
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
@@ -826,7 +827,7 @@ ERROR [<typed_code>]: <main message>
 
 Names and values from files reach these messages, so a character that does not print, a line break included, is written as a Go escape (`\n`, `\x1b`). A message is always one line, and a sample name cannot pass for another message.
 
-Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
+Typed codes: `table_not_found`, `column_not_found`, `key_not_found`, `key_already_exists`, `duplicate_record`, `invalid_value`, `untyped_comparison`, `unknown_sample`, `input_not_found`, `invalid_rules`, `invariant_violated`, `rule_unavailable`, `colligo_required`, `contract_mismatch`, `stale_results`, `nondeterministic_change`, `file_not_found`, `invalid_format`, `batch_failed`, `db_busy`, `permission_denied`, `synced_path`, `insecure_permissions`, `pragma_ineffective`, `usage`, `internal`, `io_error`, `network_filesystem`, `constraint_failed`, `reserved_table`, `ambiguous_key`, `history_reconciled`, `history_approximate`, `key_mismatch`, `no_unique_key`, `interrupted`, `run_not_found`, `tool_version_unknown`, `file_exists`, `module_not_found`, `metrics_skipped`, `input_unverified`, `sheet_incomplete`, `run_unchanged`, `not_evaluated`, `outlier_unmarked`, `restricted_study`, `identity_mismatch`.
 
 New in Slice 4: `nondeterministic_change` (`diff` found a value that changed with the same input and the same tool version; exit 3), `restricted_study` (a signal asked for in a study that is not recorded as public; exit 2) and the warnings `run_unchanged` (a run given to `diff` changed nothing in the table), `not_evaluated` (`outliers` and the imports of identity had too little to judge by), `outlier_unmarked` (`--signal` found no input to mark) and `identity_mismatch` (two samples are not what is declared of them, and the FASTQs of both were marked).
 

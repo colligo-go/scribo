@@ -62,12 +62,13 @@ nothing is. stale never writes to the database.`,
 			request := reader.StaleRequest{
 				DB: options.db, Table: options.table, Samplesheet: flags.samplesheet != "", Open: options.open,
 			}
-			result, err := reader.Stale(command.Context(), options.backend, request, options.warnings(command))
+			warn := options.warnings(command)
+			result, err := reader.Stale(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
 			if flags.samplesheet != "" {
-				if err := writeSamplesheet(flags.samplesheet, options.db, result.Lines); err != nil {
+				if err := options.writeSamplesheet(flags.samplesheet, result.Lines, warn); err != nil {
 					return err
 				}
 			}
@@ -132,8 +133,8 @@ func staleError(records int) error {
 	return exitcode.New(exitcode.Data, exitcode.CodeStaleResults, exitcode.Say("%d records are stale", records), context)
 }
 
-func writeSamplesheet(path, database string, lines []reader.SheetLine) error {
-	directory, err := filepath.Abs(filepath.Dir(database))
+func (o *globalOptions) writeSamplesheet(path string, lines []reader.SheetLine, warn func(exitcode.Warning)) error {
+	directory, err := filepath.Abs(filepath.Dir(o.db))
 	if err != nil {
 		return outputError(err, path)
 	}
@@ -141,7 +142,7 @@ func writeSamplesheet(path, database string, lines []reader.SheetLine) error {
 	if err := writeRnaseq(&buffer, directory, lines); err != nil {
 		return err
 	}
-	return writeFileAtomic(path, buffer.Bytes())
+	return o.writeFile(path, buffer.Bytes(), warn)
 }
 
 func writeStaleTSV(out *bytes.Buffer, records []reader.StaleRecord) error {

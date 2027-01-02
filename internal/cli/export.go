@@ -46,7 +46,8 @@ sees half a file. export never writes to the database.`,
 					return err
 				}
 			}
-			result, err := reader.Query(command.Context(), options.backend, request, options.warnings(command))
+			warn := options.warnings(command)
+			result, err := reader.Query(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
@@ -57,7 +58,7 @@ sees half a file. export never writes to the database.`,
 			if out == "" {
 				return writeOutput(command.OutOrStdout(), buffer.Bytes())
 			}
-			return writeFileAtomic(out, buffer.Bytes())
+			return options.writeFile(out, buffer.Bytes(), warn)
 		},
 	}
 	flags.register(command, "tsv, json or csv")

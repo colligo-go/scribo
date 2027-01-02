@@ -7,9 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/colligo-go/scribo/internal/db"
 	"github.com/colligo-go/scribo/internal/exitcode"
+	"github.com/colligo-go/scribo/internal/place"
 )
 
 var _ db.Backend = (*Backend)(nil)
@@ -21,6 +23,7 @@ type Backend struct {
 	journalMode string
 	archive     *archive
 	warnings    []exitcode.Warning
+	exposed     []exitcode.Warning
 	detect      func(string) (FSInfo, error)
 	txOpen      bool
 	study       *db.Study
@@ -35,7 +38,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if b.db != nil {
 		return exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("backend already open"), "")
 	}
-	b.study = nil
+	b.study, b.exposed = nil, nil
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return classifyFileError(err, path)
@@ -48,56 +51,44 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
-	access, err := b.resolveAccess(file, filesystem, opts.ReadOnly)
-	if err != nil {
-		return err
-	}
-
-	busyTimeout := opts.BusyTimeout
-	if busyTimeout == 0 {
-		busyTimeout = defaultBusyTimeoutMS
-	}
-
-	handle, err := sql.Open("sqlite", buildDSN(file, access, busyTimeout))
+	stored, err := storedJournalMode(file)
 	if err != nil {
 		return classifyFileError(err, absPath)
 	}
-	handle.SetMaxOpenConns(1)
-	handle.SetMaxIdleConns(1)
-	handle.SetConnMaxLifetime(0)
-
-	if err := connect(ctx, handle, busyTimeout); err != nil {
-		handle.Close()
-		if isNotDatabase(err) {
-			b.study = &db.Study{}
-		}
-		translated := translate(err)
-		var domain *exitcode.Error
-		if errors.As(translated, &domain) {
-			return withPath(domain, absPath)
-		}
-		return classifyFileError(translated, absPath)
+	access, err := b.resolveAccess(file, stored, filesystem, opts.ReadOnly)
+	if err != nil {
+		return err
 	}
-	b.db = handle
+	if opts.BusyTimeout == 0 {
+		opts.BusyTimeout = defaultBusyTimeoutMS
+	}
 
-	study, err := readStudy(ctx, handle)
+	if access.Has("_journal_mode") && stored != b.journalMode {
+		err := b.look(ctx, file, filesystem, opts)
+		if err == nil {
+			err = b.checkPlace(absPath, file, opts)
+		}
+		if err != nil {
+			return b.failedToOpen(err, absPath)
+		}
+	}
+	b.db, err = openHandle(ctx, file, access, opts.BusyTimeout)
 	if err == nil {
-		study.Restricted = study.Restricted || opts.Restricted
-		b.study = &study
+		err = b.learnStudy(ctx, b.db, opts)
+	}
+	if err == nil {
+		err = b.checkPlace(absPath, file, opts)
+	}
+	if err == nil {
 		err = b.checkTables(ctx, contractDocument, db.ContractTables...)
 	}
 	if err != nil {
-		b.Close()
-		translated := translate(err)
-		var domain *exitcode.Error
-		if errors.As(translated, &domain) {
-			return withPath(domain, absPath)
-		}
-		return translated
+		return b.failedToOpen(err, absPath)
 	}
-	b.read = handle
+
+	b.read = b.db
 	if opts.ReadOnly {
-		b.snapshot, err = handle.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		b.snapshot, err = b.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			b.Close()
 			return translate(err)
@@ -107,7 +98,60 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	return nil
 }
 
-func (b *Backend) resolveAccess(file string, filesystem FSInfo, readOnly bool) (url.Values, error) {
+// look learns of the study before a change of the journal mode writes to the
+// file. On a network it reads the file without its -wal, so what it cannot read
+// there is left for the connection that applies the -wal.
+func (b *Backend) look(ctx context.Context, file string, filesystem FSInfo, opts db.OpenOptions) error {
+	access := url.Values{"mode": {"rw"}}
+	if !filesystem.Local {
+		access = url.Values{"mode": {"ro"}, "immutable": {"1"}}
+	}
+	handle, err := openHandle(ctx, file, access, opts.BusyTimeout)
+	if err == nil {
+		defer handle.Close()
+		err = b.learnStudy(ctx, handle, opts)
+	}
+	if !filesystem.Local {
+		return nil
+	}
+	return err
+}
+
+func (b *Backend) learnStudy(ctx context.Context, q querier, opts db.OpenOptions) error {
+	study, err := readStudy(ctx, q)
+	if err != nil {
+		return err
+	}
+	study.Restricted = study.Restricted || opts.Restricted
+	b.study = &study
+	return nil
+}
+
+func (b *Backend) checkPlace(absPath, file string, opts db.OpenOptions) error {
+	if b.study == nil || !b.study.Restricted {
+		return nil
+	}
+	var err error
+	b.exposed, err = place.CheckStudy(absPath, file, place.Allowed{
+		SyncedPath: opts.AllowSyncedPath, InsecurePermissions: opts.AllowInsecurePermissions,
+	})
+	return err
+}
+
+func (b *Backend) failedToOpen(err error, absPath string) error {
+	b.Close()
+	if isNotDatabase(err) {
+		b.study = &db.Study{}
+	}
+	translated := translate(err)
+	var domain *exitcode.Error
+	if errors.As(translated, &domain) {
+		return withPath(domain, absPath)
+	}
+	return classifyFileError(translated, absPath)
+}
+
+func (b *Backend) resolveAccess(file, stored string, filesystem FSInfo, readOnly bool) (url.Values, error) {
 	b.archive, b.warnings, b.colligo = nil, nil, nil
 	b.journalMode = "delete"
 	if filesystem.Local {
@@ -115,10 +159,6 @@ func (b *Backend) resolveAccess(file string, filesystem FSInfo, readOnly bool) (
 	}
 	if readOnly {
 		info, err := os.Stat(file)
-		if err != nil {
-			return nil, classifyFileError(err, file)
-		}
-		stored, err := storedJournalMode(file)
 		if err != nil {
 			return nil, classifyFileError(err, file)
 		}
@@ -173,7 +213,7 @@ func (b *Backend) JournalMode() string {
 }
 
 func (b *Backend) Warnings() []exitcode.Warning {
-	return b.warnings
+	return slices.Concat(b.warnings, b.exposed)
 }
 
 func (b *Backend) Study() (db.Study, bool) {
