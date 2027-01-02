@@ -167,6 +167,15 @@ func TestInputsOfAStudyAreKeptByTheRootColligoVerified(t *testing.T) {
 	}
 }
 
+func TestAnAdoptedInputIsUnderCustody(t *testing.T) {
+	t.Parallel()
+	path := colligoStudy(t, "restricted.sql", studyTable, "UPDATE study_meta SET value = CAST('public' AS BLOB) WHERE key = 'classification'")
+
+	requireSuccess(t, upsert(t, path, "--sample", "patient-7", "--input", filepath.Join(filepath.Dir(path), "clinic", "patient-7_1.fastq.gz"), "Mapped_Reads=20"))
+
+	requireEdges(t, path, `1 rnaseq_qc [["sample","patient-7"]] Mapped_Reads file 4675f4447cdeee944d0e9eb6af7d4270ea4ebdcfb5b42f28f7abc82d4e1cc7cc`)
+}
+
 func TestInputFieldKeepsTheInputsAfterItForOneField(t *testing.T) {
 	t.Parallel()
 	path := newDB(t, studyTable)

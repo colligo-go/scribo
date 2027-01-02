@@ -16,6 +16,8 @@ func TestLinesOf(t *testing.T) {
 	one, two := file("e/S_1.fastq.gz", "S"), file("e/S_2.fastq.gz", "S")
 	pending := file("e/S_2.fastq.gz", "S")
 	pending.Status, pending.Root = "pending", ""
+	adopted := file("clinic/S_2.fastq.gz", "S")
+	adopted.Status = "adopted"
 	copied := file("other/S_1.fastq.gz", "S")
 	copied.Root = one.Root
 	invalid := map[string]db.InvalidFile{
@@ -33,6 +35,7 @@ func TestLinesOf(t *testing.T) {
 		{"single", "S", []db.Fastq{file("e/S.fastq.gz", "")}, "[{S e/S.fastq.gz }]", ""},
 		{"pair in any order", "S", []db.Fastq{two, one}, "[{S e/S_1.fastq.gz e/S_2.fastq.gz}]", ""},
 		{"a mate in a directory of its own", "S", []db.Fastq{file("e/9f/S_1.fastq.gz", "S"), two}, "[{S e/9f/S_1.fastq.gz e/S_2.fastq.gz}]", ""},
+		{"an adopted mate", "S", []db.Fastq{one, adopted}, "[{S e/S_1.fastq.gz clinic/S_2.fastq.gz}]", ""},
 		{"two pairs", "S", []db.Fastq{one, two, file("e/T_1.fq", "T"), file("e/T_2.fq", "T")}, "[{S e/S_1.fastq.gz e/S_2.fastq.gz} {S e/T_1.fq e/T_2.fq}]", ""},
 		{"two single files", "S", []db.Fastq{file("a.fq", ""), file("b.fq.gz", "")}, "[{S a.fq } {S b.fq.gz }]", ""},
 		{"the same bytes twice count once", "S", []db.Fastq{one, two, copied}, "[{S e/S_1.fastq.gz e/S_2.fastq.gz}]", ""},

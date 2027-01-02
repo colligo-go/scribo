@@ -66,3 +66,9 @@ var ColligoColumns = map[string][]string{
 		"verified_size", "verified_mtime", "verified_inode"},
 	"facts": {"root", "kind", "extractor_version", "value", "extracted_at"},
 }
+
+// UnderCustody is true for the statuses of CONTRACT.md §3 whose root stands for
+// the bytes of the file, while its stat is the one of the baseline.
+func UnderCustody(status string) bool {
+	return status == "done" || status == "adopted"
+}

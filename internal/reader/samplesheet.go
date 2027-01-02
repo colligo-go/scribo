@@ -83,7 +83,7 @@ func sheetLines(sample string, fastqs []db.Fastq, invalidated func(root string) 
 }
 
 func unusable(fastq db.Fastq, invalidated func(root string) (db.InvalidFile, bool)) string {
-	if fastq.Status != "done" {
+	if !db.UnderCustody(fastq.Status) {
 		return fmt.Sprintf("%s is %s in Colligo", fastq.Path, fastq.Status)
 	}
 	if file, found := invalidated(fastq.Root); found {

@@ -25,7 +25,12 @@ const (
 
 func study(t *testing.T, statements ...string) string {
 	t.Helper()
-	path := dbtest.ColligoStudy(t, "study.sql")
+	return studyOf(t, "study.sql", statements...)
+}
+
+func studyOf(t *testing.T, dump string, statements ...string) string {
+	t.Helper()
+	path := dbtest.ColligoStudy(t, dump)
 	handle, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +80,19 @@ func TestAFileUnderCustodyIsNotRead(t *testing.T) {
 	t.Chdir(filepath.Dir(database))
 	requireFile(t, "study.db", mate, File{Root: recorded})
 	requireFile(t, "study.db", "./ena/../"+mate, File{Root: recorded})
+}
+
+func TestAnAdoptedFileIsUnderCustodyUntilItChanges(t *testing.T) {
+	const adopted = "clinic/patient-7_1.fastq.gz"
+	database := studyOf(t, "restricted.sql", "UPDATE files SET blake3_root = 'recorded' WHERE origin = 'adopted'")
+	file := filepath.Join(filepath.Dir(database), adopted)
+	requireFile(t, database, file, File{Root: "recorded"})
+
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(file, later, later); err != nil {
+		t.Fatal(err)
+	}
+	requireFile(t, database, file, File{Root: "4675f4447cdeee944d0e9eb6af7d4270ea4ebdcfb5b42f28f7abc82d4e1cc7cc", Unverified: "it changed after Colligo verified it"})
 }
 
 func TestAMacOSBaselineHasNoInode(t *testing.T) {

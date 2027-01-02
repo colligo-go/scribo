@@ -68,7 +68,7 @@ func custody(ctx context.Context, backend db.Backend, database, path string, inf
 
 func whyUnverified(file db.File, info fs.FileInfo) string {
 	switch {
-	case file.Status != "done":
+	case !db.UnderCustody(file.Status):
 		return "its status in Colligo is " + file.Status
 	case file.Root == "" || file.Verified == nil:
 		return "Colligo has not verified it"
