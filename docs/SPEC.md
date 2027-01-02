@@ -30,7 +30,8 @@ scribo/
 │   │   ├── sqlite/         the only SQL
 │   │   └── dbtest/         a Colligo study and a failing backend, for tests
 │   ├── exitcode/           statuses, typed codes and their messages
-│   └── imports_test.go     who may import whom
+│   ├── imports_test.go     who may import whom
+│   └── public_test.go      what a message may show of a restricted study
 ├── e2e/                    tests that run the compiled binary
 └── testdata/
 ```
