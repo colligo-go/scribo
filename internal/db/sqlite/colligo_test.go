@@ -299,24 +299,3 @@ func TestInvalidatedFiles(t *testing.T) {
 	_, err := newQCBackend(t, qcDDL).InvalidatedFiles(ctx)
 	requireCode(t, err, exitcode.Database, "colligo_required")
 }
-
-func TestIsPublic(t *testing.T) {
-	ctx := context.Background()
-	for _, tt := range []struct {
-		name      string
-		statement string
-		want      bool
-	}{
-		{"as Colligo writes it", "SELECT 1", true},
-		{"restricted", "UPDATE study_meta SET value = CAST('restricted' AS BLOB) WHERE key = 'classification'", false},
-		{"without a classification", "DELETE FROM study_meta WHERE key = 'classification'", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if got, err := colligoBackend(t, tt.statement).IsPublic(ctx); got != tt.want || err != nil {
-				t.Errorf("IsPublic = %v, %v, want %v", got, err, tt.want)
-			}
-		})
-	}
-	_, err := newQCBackend(t, qcDDL).IsPublic(ctx)
-	requireCode(t, err, exitcode.Database, "colligo_required")
-}

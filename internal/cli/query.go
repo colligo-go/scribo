@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
 )
@@ -62,7 +61,7 @@ NULL as ∅. query never writes to the database.`,
 				return usageFor("query", "--limit must be greater than zero")
 			}
 			request.Limit = limit
-			result, err := reader.Query(command.Context(), sqlite.New(), request, warnings(command))
+			result, err := reader.Query(command.Context(), options.backend, request, options.warnings(command))
 			if err != nil {
 				return err
 			}

@@ -3,7 +3,9 @@ package exitcode
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -26,7 +28,10 @@ func TestATextHidesWhatNobodySaidIsPublic(t *testing.T) {
 		{"each kind of name", Say("%s %q %v", Name("S1"), Path("a/b"), Key("[]")), `S1 "a/b" []`, "<exitcode.Name> <exitcode.Path> <exitcode.Key>"},
 		{"a text in another", Say("line %d: %s", 3, Say("%s of %s", Name("S1"), Public("qc"))), "line 3: S1 of qc", "line 3: <exitcode.Name> of qc"},
 		{"an error of Scribo", Say("not closed: %v", fmt.Errorf("x: %w", domain)), `not closed: no sample "S1" in qc`, "not closed: no sample <exitcode.Name> in qc"},
-		{"another error", Say("cannot read: %v", errors.New("open S1: denied")), "cannot read: open S1: denied", "cannot read: <string>"},
+		{"another error", Say("cannot read: %v", errors.New("open S1: denied")), "cannot read: open S1: denied", "cannot read: <exitcode.Reported>"},
+		{"an error of the system", Say("cannot read: %v", &fs.PathError{Op: "open", Path: "S1", Err: syscall.ENOSPC}), "cannot read: open S1: no space left on device", "cannot read: no space left on device"},
+		{"what another program said", Say("%s, %q", Reported{"bad S1", "bad"}, Reported{"bad S1", "bad"}), `bad S1, "bad S1"`, "bad, bad"},
+		{"what another program said, all of it private", Say("%v", Reported{Text: "bad S1"}), "bad S1", "<exitcode.Reported>"},
 		{"texts together", Join([]Text{Say("%s", Name("S1")), Say("100%%")}, "; "), "S1; 100%", "<exitcode.Name>; 100%"},
 		{"names together", List[Path]([]string{"a", "b%d"}), "a, b%d", "<exitcode.Path>, <exitcode.Path>"},
 		{"no name", List[Name](nil), "", ""},

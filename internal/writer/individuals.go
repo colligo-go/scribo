@@ -12,13 +12,13 @@ import (
 )
 
 type IdentityRequest struct {
-	DB          string
-	File        string
-	MadeAt      time.Time
-	Comparison  identity.Comparison
-	Groups      [][]string
-	BusyTimeout int
-	Run         db.RunMeta
+	DB         string
+	File       string
+	MadeAt     time.Time
+	Comparison identity.Comparison
+	Groups     [][]string
+	Open       db.OpenOptions
+	Run        db.RunMeta
 }
 
 func Identity(ctx context.Context, backend db.Backend, req IdentityRequest, warn func(exitcode.Warning)) error {
@@ -26,11 +26,11 @@ func Identity(ctx context.Context, backend db.Backend, req IdentityRequest, warn
 }
 
 func recordIdentity(ctx context.Context, backend db.Backend, req IdentityRequest, warn func(exitcode.Warning)) error {
-	if err := open(ctx, backend, req.DB, req.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return err
 	}
 	defer backend.Close()
-	err := validate.PublicStudy(ctx, backend, "the identity of samples is recorded only in a study that Colligo records as public",
+	err := validate.PublicStudy(backend, "the identity of samples is recorded only in a study that Colligo records as public",
 		"a signal says which samples are of one individual")
 	if err != nil {
 		return err

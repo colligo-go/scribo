@@ -23,6 +23,7 @@ type Backend struct {
 	warnings    []exitcode.Warning
 	detect      func(string) (FSInfo, error)
 	txOpen      bool
+	study       *db.Study
 	colligo     *bool
 }
 
@@ -34,6 +35,7 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	if b.db != nil {
 		return exitcode.New(exitcode.System, exitcode.CodeInternal, exitcode.Say("backend already open"), "")
 	}
+	b.study = nil
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return classifyFileError(err, path)
@@ -66,6 +68,9 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 
 	if err := connect(ctx, handle, busyTimeout); err != nil {
 		handle.Close()
+		if isNotDatabase(err) {
+			b.study = &db.Study{}
+		}
 		translated := translate(err)
 		var domain *exitcode.Error
 		if errors.As(translated, &domain) {
@@ -75,7 +80,13 @@ func (b *Backend) Open(ctx context.Context, path string, opts db.OpenOptions) er
 	}
 	b.db = handle
 
-	if err := b.checkTables(ctx, contractDocument, db.ContractTables...); err != nil {
+	study, err := readStudy(ctx, handle)
+	if err == nil {
+		study.Restricted = study.Restricted || opts.Restricted
+		b.study = &study
+		err = b.checkTables(ctx, contractDocument, db.ContractTables...)
+	}
+	if err != nil {
 		b.Close()
 		translated := translate(err)
 		var domain *exitcode.Error
@@ -163,6 +174,13 @@ func (b *Backend) JournalMode() string {
 
 func (b *Backend) Warnings() []exitcode.Warning {
 	return b.warnings
+}
+
+func (b *Backend) Study() (db.Study, bool) {
+	if b.study == nil {
+		return db.Study{}, false
+	}
+	return *b.study, true
 }
 
 func (b *Backend) TableExists(ctx context.Context, table string) (bool, error) {

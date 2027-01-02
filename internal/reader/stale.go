@@ -15,7 +15,7 @@ type StaleRequest struct {
 	DB          string
 	Table       string
 	Samplesheet bool
-	BusyTimeout int
+	Open        db.OpenOptions
 }
 
 type StaleRecord struct {
@@ -34,11 +34,8 @@ func Stale(ctx context.Context, backend db.Backend, req StaleRequest, warn func(
 }
 
 func stale(ctx context.Context, backend db.Backend, req StaleRequest, warn func(exitcode.Warning)) (StaleResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return StaleResult{}, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 	if req.Table != "" {
 		if _, err := validate.Columns(ctx, backend, req.Table, nil); err != nil {

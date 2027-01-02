@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
@@ -14,11 +13,6 @@ import (
 func usageFor(command string, format exitcode.Public, args ...any) *exitcode.Error {
 	return exitcode.New(exitcode.Usage, exitcode.CodeUsage,
 		exitcode.Say(format, args...), exitcode.Public("run 'scribo "+command+" --help' for usage"))
-}
-
-func warnings(command *cobra.Command) func(exitcode.Warning) {
-	stderr := command.ErrOrStderr()
-	return func(warning exitcode.Warning) { fmt.Fprint(stderr, warning.Format(exitcode.Text.Shown)) }
 }
 
 func splitAssignment(text string) (string, string, bool) {
@@ -39,7 +33,7 @@ func requireDatabase(options *globalOptions, command string) error {
 	if options.db == "" {
 		return usageFor(command, "--db is required")
 	}
-	if options.busyTimeout <= 0 {
+	if options.open.BusyTimeout <= 0 {
 		return usageFor(command, "--busy-timeout must be greater than zero")
 	}
 	return nil

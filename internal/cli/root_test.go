@@ -12,7 +12,7 @@ import (
 )
 
 func rootWithChildren() *cobra.Command {
-	root := newRootCommand()
+	root, _ := newRootCommand()
 	root.SetOut(io.Discard)
 	root.SetErr(io.Discard)
 	root.AddCommand(
@@ -92,5 +92,47 @@ func TestExecuteIsIdempotentOverTheSameTree(t *testing.T) {
 	second := execute(context.Background(), root, []string{"untyped"})
 	if first == nil || second == nil || first.Code != second.Code || first.Message.Shown() != second.Message.Shown() {
 		t.Errorf("first = %+v, second = %+v, want the same internal error", first, second)
+	}
+}
+
+func TestTheCommandLineHidesWhatWasTypedAndNotWhatScriboHas(t *testing.T) {
+	tests := []struct {
+		name   string
+		args   []string
+		shown  string
+		hidden string
+	}{
+		{"unknown flag", []string{"query", "--patient-7"}, "unknown flag: --patient-7", "unknown flag: [REDACTED]"},
+		{"unknown short flag", []string{"query", "-p7"}, "unknown shorthand flag: 'p' in -p7", "unknown flag: [REDACTED]"},
+		{"no flag at all", []string{"query", "--=patient-7"}, "bad flag syntax: --=patient-7", "[REDACTED]"},
+		{"a flag without its value", []string{"query", "--db"}, "flag needs an argument: --db", "flag needs an argument: --db"},
+		{
+			"a value of another kind", []string{"query", "--busy-timeout", "patient-7"},
+			`invalid argument "patient-7" for "--busy-timeout" flag: must be an integer`,
+			"invalid argument [REDACTED] for --busy-timeout",
+		},
+		{"unknown command", []string{"patient-7"}, `unknown command "patient-7" for "scribo"`, "unknown command [REDACTED]"},
+		{"an argument too many", []string{"query", "patient-7"}, `unknown command "patient-7" for "scribo query"`, "unknown command [REDACTED]"},
+		{"a file too many", []string{"ingest", "multiqc", "a", "b"}, "accepts 1 arg(s), received 2", "accepts 1 arg(s), received 2"},
+		{"a flag that is missing", []string{"log"}, `required flag(s) "key" not set`, `required flag(s) "key" not set`},
+		{
+			"flags that exclude each other", []string{"upsert", "--insert-only", "--update-only"},
+			"if any flags in the group [insert-only update-only] are set none of the others can be; [insert-only update-only] were all set",
+			"if any flags in the group [insert-only update-only] are set none of the others can be; [insert-only update-only] were all set",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := execute(context.Background(), rootWithChildren(), tt.args)
+			if got == nil || got.Code != exitcode.CodeUsage {
+				t.Fatalf("execute(%q) = %v, want a usage error", tt.args, got)
+			}
+			if got.Message.Shown() != tt.shown {
+				t.Errorf("shown %q, want %q", got.Message.Shown(), tt.shown)
+			}
+			if got.Message.String() != tt.hidden {
+				t.Errorf("hidden %q, want %q", got.Message.String(), tt.hidden)
+			}
+		})
 	}
 }

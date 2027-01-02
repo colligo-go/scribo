@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/multiqc"
 	"github.com/colligo-go/scribo/internal/schema"
@@ -116,14 +115,14 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				}
 			}
 
-			warn := warnings(command)
+			warn := options.warnings(command)
 			batch := writer.Batch{
 				DB:          options.db,
 				Table:       options.table,
 				Records:     ingestRecords(table, module != ""),
 				Rules:       chosenRules,
 				Mode:        db.ModeUpsert,
-				BusyTimeout: options.busyTimeout,
+				Open:        options.open,
 				Run:         runMeta(argvShape(command, args), ""),
 				ColumnsHint: regenerateHint,
 			}
@@ -134,7 +133,7 @@ breaks a rule refuses the whole report, and every such value is named.`,
 				}
 				batch.SampleField, batch.MadeAt = schema.SampleColumn, info.ModTime()
 			}
-			if err := writer.UpsertMany(command.Context(), sqlite.New(), batch, warn); err != nil {
+			if err := writer.UpsertMany(command.Context(), options.backend, batch, warn); err != nil {
 				return err
 			}
 			if len(table.Skipped) > 0 {

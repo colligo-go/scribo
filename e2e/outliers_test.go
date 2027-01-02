@@ -241,6 +241,9 @@ func TestOutliersRefusals(t *testing.T) {
 	t.Cleanup(func() {
 		mustExec(t, restricted, "UPDATE study_meta SET value = CAST('public' AS BLOB) WHERE key = 'classification'")
 	})
+	unclassified := plantedStudy(t)
+	mustExec(t, unclassified, "ALTER TABLE study_meta RENAME TO meta")
+	t.Cleanup(func() { mustExec(t, unclassified, "ALTER TABLE meta RENAME TO study_meta") })
 
 	for _, tt := range []struct {
 		name string
@@ -261,6 +264,7 @@ func TestOutliersRefusals(t *testing.T) {
 		{"a key that is not text", outliers(t, broken), 3, "invalid_value", "UTF-8"},
 		{"a mark without a study", outliers(t, alone, "--signal"), 2, "colligo_required", "there is no input to mark"},
 		{"a mark in a restricted study", outliers(t, restricted, "--signal"), 2, "restricted_study", "--signal is only for a study that Colligo records as public"},
+		{"a mark in a study that says nothing of its class", outliers(t, unclassified, "--signal"), 2, "restricted_study", "--signal is only for a study that Colligo records as public"},
 	} {
 		requireFailure(t, tt.got, tt.exit, tt.code)
 		if !strings.Contains(tt.got.Stderr, tt.want) {

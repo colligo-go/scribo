@@ -63,6 +63,20 @@ func ParseRecordKey(recordKey string) (db.Key, bool) {
 	return key, true
 }
 
+func OpaqueKey(study db.Study, recordKey string) (string, bool) {
+	key, named := ParseRecordKey(recordKey)
+	if !named {
+		return "", false
+	}
+	for name, value := range key {
+		if !value.IsNull {
+			key[name] = db.Value{Raw: study.Opaque(value.Raw)}
+		}
+	}
+	opaque, err := RecordKey(nil, key)
+	return opaque, err == nil
+}
+
 func ResultRoot(table, recordKey string, lastID int64) (string, error) {
 	return db.CanonicalJSON([]any{table, json.RawMessage(recordKey), lastID})
 }

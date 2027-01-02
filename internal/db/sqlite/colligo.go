@@ -13,6 +13,26 @@ import (
 
 var colligoTables = []string{"samples", "files", "facts"}
 
+func readStudy(ctx context.Context, q querier) (db.Study, error) {
+	meta, err := columnNames(ctx, q, "study_meta")
+	if err != nil {
+		return db.Study{}, err
+	}
+	if slices.Contains(meta, "key") && slices.Contains(meta, "value") {
+		var classification, salt []byte
+		err := q.QueryRowContext(ctx, `SELECT (SELECT value FROM study_meta WHERE key = 'classification'),
+			(SELECT value FROM study_meta WHERE key = 'salt')`).Scan(&classification, &salt)
+		return db.NewStudy(classification, salt), err
+	}
+	for _, table := range colligoTables {
+		exists, err := tableExistsInAnyCase(ctx, q, table)
+		if err != nil || !exists {
+			return db.Study{}, err
+		}
+	}
+	return db.NewStudy(nil, nil), nil
+}
+
 func (b *Backend) colligoPresent(ctx context.Context) (bool, error) {
 	if b.colligo != nil {
 		return *b.colligo, nil
@@ -76,23 +96,6 @@ func (b *Backend) ResolveSample(ctx context.Context, ref string) (string, error)
 		return "", b.unknownSample(ctx, ref)
 	}
 	return accession, translate(err)
-}
-
-func (b *Backend) IsPublic(ctx context.Context) (bool, error) {
-	if err := b.guard(); err != nil {
-		return false, err
-	}
-	present, err := b.colligoPresent(ctx)
-	if err != nil {
-		return false, translate(err)
-	}
-	if !present {
-		return false, colligoRequired(exitcode.Say("there is no input to mark"), "")
-	}
-	var public bool
-	err = b.read.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM study_meta WHERE key = 'classification' AND CAST(value AS TEXT) = 'public')").Scan(&public)
-	return public, translate(err)
 }
 
 func colligoRequired(what exitcode.Text, context exitcode.Public) error {

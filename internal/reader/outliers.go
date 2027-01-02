@@ -16,13 +16,13 @@ import (
 const smallestGroup = 8
 
 type OutliersRequest struct {
-	DB          string
-	Table       string
-	Field       string
-	GroupBy     string
-	Limit       *big.Rat
-	Signals     bool
-	BusyTimeout int
+	DB      string
+	Table   string
+	Field   string
+	GroupBy string
+	Limit   *big.Rat
+	Signals bool
+	Open    db.OpenOptions
 }
 
 type Outlier struct {
@@ -46,14 +46,11 @@ func Outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn
 }
 
 func outliers(ctx context.Context, backend db.Backend, req OutliersRequest, warn func(exitcode.Warning)) (OutliersResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return OutliersResult{}, err
 	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
-	}
 	if req.Signals {
-		err := validate.PublicStudy(ctx, backend, "--signal is only for a study that Colligo records as public",
+		err := validate.PublicStudy(backend, "--signal is only for a study that Colligo records as public",
 			"a mark holds the key of the record, which may be the real name of a sample")
 		if err != nil {
 			return OutliersResult{}, err

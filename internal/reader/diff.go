@@ -17,12 +17,12 @@ import (
 )
 
 type DiffRequest struct {
-	DB          string
-	Table       string
-	From        int64
-	To          int64
-	Tolerances  map[string]validate.Tolerance
-	BusyTimeout int
+	DB         string
+	Table      string
+	From       int64
+	To         int64
+	Tolerances map[string]validate.Tolerance
+	Open       db.OpenOptions
 }
 
 type Change struct {
@@ -42,11 +42,8 @@ func Diff(ctx context.Context, backend db.Backend, req DiffRequest, warn func(ex
 }
 
 func diff(ctx context.Context, backend db.Backend, req DiffRequest, warn func(exitcode.Warning)) ([]Change, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return nil, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 	tolerated := slices.Sorted(maps.Keys(req.Tolerances))
 	columns, err := validate.Columns(ctx, backend, req.Table, tolerated)

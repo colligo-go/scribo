@@ -3,22 +3,28 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 
+	"github.com/colligo-go/scribo/internal/db"
+	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type handler func(*cobra.Command, []string) error
 
 type globalOptions struct {
-	db          string
-	table       string
-	busyTimeout int
+	db      string
+	table   string
+	open    db.OpenOptions
+	backend db.Backend
 }
 
-func newRootCommand() *cobra.Command {
-	options := &globalOptions{}
+func newRootCommand() (*cobra.Command, *globalOptions) {
+	options := &globalOptions{backend: sqlite.New()}
 	root := &cobra.Command{
 		Use:           "scribo",
 		Short:         "Ledger of pipeline results: values per sample, with provenance and staleness",
@@ -32,7 +38,8 @@ func newRootCommand() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&options.db, "db", "", "path of the SQLite database file")
 	root.PersistentFlags().StringVar(&options.table, "table", "", "name of the data table")
-	root.PersistentFlags().IntVar(&options.busyTimeout, "busy-timeout", 5000, "milliseconds to wait for a lock held by another process")
+	root.PersistentFlags().IntVar(&options.open.BusyTimeout, "busy-timeout", 5000, "milliseconds to wait for a lock held by another process")
+	root.PersistentFlags().BoolVar(&options.open.Restricted, "restricted", false, "treat the study as restricted, also when it is recorded as public")
 	root.AddCommand(newUpsertCommand(options))
 	root.AddCommand(newLogCommand(options))
 	root.AddCommand(newQueryCommand(options))
@@ -47,11 +54,18 @@ func newRootCommand() *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return usageError(err)
 	})
-	return root
+	return root, options
 }
 
-func Execute(ctx context.Context) *exitcode.Error {
-	return execute(ctx, newRootCommand(), os.Args[1:])
+func Execute(ctx context.Context) int {
+	root, options := newRootCommand()
+	err := execute(ctx, root, os.Args[1:])
+	if err == nil {
+		return exitcode.OK
+	}
+	options.readUnparsed(os.Args[1:])
+	fmt.Fprint(root.ErrOrStderr(), err.Format(options.messages(ctx)))
+	return err.Status
 }
 
 func execute(ctx context.Context, root *cobra.Command, args []string) *exitcode.Error {
@@ -92,5 +106,25 @@ func typed(run handler) handler {
 }
 
 func usageError(err error) *exitcode.Error {
-	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, exitcode.Say("%v", err), "run 'scribo --help' for usage")
+	return exitcode.New(exitcode.Usage, exitcode.CodeUsage, exitcode.Say("%s", commandLine(err)), "run 'scribo --help' for usage")
+}
+
+func commandLine(err error) exitcode.Reported {
+	said := exitcode.Reported{Text: err.Error()}
+	var missing *pflag.ValueRequiredError
+	var invalid *pflag.InvalidValueError
+	var unknown *pflag.NotExistError
+	switch {
+	case errors.As(err, &missing):
+		said.Public = exitcode.Public("flag needs an argument: --" + missing.GetFlag().Name)
+	case errors.As(err, &invalid):
+		said.Public = exitcode.Public("invalid argument " + exitcode.Redacted + " for --" + invalid.GetFlag().Name)
+	case errors.As(err, &unknown):
+		said.Public = "unknown flag: " + exitcode.Redacted
+	case strings.HasPrefix(said.Text, "unknown command "):
+		said.Public = "unknown command " + exitcode.Redacted
+	case strings.HasPrefix(said.Text, "accepts "), strings.HasPrefix(said.Text, "required flag(s) "), strings.HasPrefix(said.Text, "if any flags in the group "):
+		said.Public = exitcode.Public(said.Text)
+	}
+	return said
 }

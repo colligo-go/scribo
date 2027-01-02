@@ -118,10 +118,14 @@ func tableNotFound(ctx context.Context, backend db.Backend, table string) error 
 		exitcode.Say("table %s does not exist", table), TableSuggestion(table, data))
 }
 
-func PublicStudy(ctx context.Context, backend db.Backend, message, reason exitcode.Public) error {
-	public, err := backend.IsPublic(ctx)
-	if err != nil || public {
-		return err
+func PublicStudy(backend db.Backend, message, reason exitcode.Public) error {
+	study, _ := backend.Study()
+	switch {
+	case !study.Present:
+		return exitcode.New(exitcode.Database, exitcode.CodeColligoRequired,
+			exitcode.Say("there is no input to mark: the database has no Colligo study (tables samples, files and facts)"), "")
+	case study.Restricted:
+		return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, exitcode.Say("%s", message), reason)
 	}
-	return exitcode.New(exitcode.Database, exitcode.CodeRestrictedStudy, exitcode.Say("%s", message), reason)
+	return nil
 }

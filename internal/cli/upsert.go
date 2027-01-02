@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/schema"
 	"github.com/colligo-go/scribo/internal/writer"
@@ -106,15 +105,15 @@ own (source scribo). It writes nothing at all: no tool_runs row, no
 				return usageFor("upsert", "--format must be tsv or json, not %q", outputFormat)
 			}
 			request.Run = runMeta(argvShape(command, args), "")
-			warn := warnings(command)
+			warn := options.warnings(command)
 			if dryRun {
-				changes, err := writer.DryRun(command.Context(), sqlite.New(), request, warn)
+				changes, err := writer.DryRun(command.Context(), options.backend, request, warn)
 				if err != nil {
 					return err
 				}
 				return writeDryRun(command.OutOrStdout(), changes, outputFormat)
 			}
-			return writer.Upsert(command.Context(), sqlite.New(), request, warn)
+			return writer.Upsert(command.Context(), options.backend, request, warn)
 		},
 	}
 	command.Flags().StringArrayVar(&flags.keys, "key", nil, "FIELD=VALUE naming the record; repeat for a composite key")
@@ -193,7 +192,7 @@ func parseUpsert(options *globalOptions, flags upsertFlags, args []string) (writ
 		Inputs:      inputs,
 		Rules:       flags.rules,
 		Mode:        mode,
-		BusyTimeout: options.busyTimeout,
+		Open:        options.open,
 	}, nil
 }
 

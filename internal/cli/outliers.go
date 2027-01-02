@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/colligo-go/scribo/internal/writer"
 	"github.com/spf13/cobra"
@@ -62,14 +61,14 @@ never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			warn := warnings(command)
-			result, err := reader.Outliers(command.Context(), sqlite.New(), request, warn)
+			warn := options.warnings(command)
+			result, err := reader.Outliers(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
 			if len(result.Signals) > 0 {
-				err := writer.Signal(command.Context(), sqlite.New(), writer.SignalRequest{
-					DB: options.db, Signals: result.Signals, BusyTimeout: options.busyTimeout, Run: runMeta(argvShape(command, args), ""),
+				err := writer.Signal(command.Context(), options.backend, writer.SignalRequest{
+					DB: options.db, Signals: result.Signals, Open: options.open, Run: runMeta(argvShape(command, args), ""),
 				}, warn)
 				if err != nil {
 					return err
@@ -114,7 +113,7 @@ func parseOutliers(command *cobra.Command, options *globalOptions, flags *outlie
 	}
 	return reader.OutliersRequest{
 		DB: options.db, Table: options.table, Field: flags.field, GroupBy: flags.groupBy, Limit: limit,
-		Signals: flags.signal, BusyTimeout: options.busyTimeout,
+		Signals: flags.signal, Open: options.open,
 	}, nil
 }
 

@@ -358,3 +358,29 @@ func FuzzParseResultRoot(f *testing.F) {
 		}
 	})
 }
+
+func TestOpaqueKeyHidesTheValuesAndKeepsTheRest(t *testing.T) {
+	salt := make([]byte, 32)
+	for i := range salt {
+		salt[i] = byte(i)
+	}
+	study := db.NewStudy([]byte("restricted"), salt)
+	tests := []struct {
+		name      string
+		recordKey string
+		want      string
+		isKey     bool
+	}{
+		{"the sample of the contract", `[["sample","SRR0000002"]]`, `[["sample","01d3012eabdaea74"]]`, true},
+		{"a NULL stays NULL", `[["lane",null],["sample","SRR0000002"]]`, `[["lane",null],["sample","01d3012eabdaea74"]]`, true},
+		{"an empty value is a value", `[["lane",""]]`, `[["lane","` + study.Opaque("") + `"]]`, true},
+		{"not a key", "patient-7", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, isKey := OpaqueKey(study, tt.recordKey); got != tt.want || isKey != tt.isKey {
+				t.Errorf("OpaqueKey(%s) = %s, %v, want %s, %v", tt.recordKey, got, isKey, tt.want, tt.isKey)
+			}
+		})
+	}
+}

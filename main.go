@@ -2,13 +2,11 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/colligo-go/scribo/internal/cli"
-	"github.com/colligo-go/scribo/internal/exitcode"
 )
 
 func main() {
@@ -23,10 +21,5 @@ func run() int {
 		stop()
 	}()
 
-	err := cli.Execute(ctx)
-	if err == nil {
-		return exitcode.OK
-	}
-	fmt.Fprint(os.Stderr, err.Format(exitcode.Text.Shown))
-	return err.Status
+	return cli.Execute(ctx)
 }

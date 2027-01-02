@@ -11,13 +11,13 @@ import (
 )
 
 type QueryRequest struct {
-	DB          string
-	Table       string
-	Fields      []string
-	Filters     validate.Filters
-	Limit       int
-	Staleness   bool
-	BusyTimeout int
+	DB        string
+	Table     string
+	Fields    []string
+	Filters   validate.Filters
+	Limit     int
+	Staleness bool
+	Open      db.OpenOptions
 }
 
 type QueryResult struct {
@@ -28,6 +28,17 @@ type QueryResult struct {
 func Query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(exitcode.Warning)) (QueryResult, error) {
 	result, err := query(ctx, backend, req, warn)
 	return result, finish(ctx, backend, err)
+}
+
+func open(ctx context.Context, backend db.Backend, path string, options db.OpenOptions, warn func(exitcode.Warning)) error {
+	options.ReadOnly = true
+	if err := backend.Open(ctx, path, options); err != nil {
+		return err
+	}
+	for _, warning := range backend.Warnings() {
+		warn(warning)
+	}
+	return nil
 }
 
 func finish(ctx context.Context, backend db.Backend, err error) error {
@@ -42,11 +53,8 @@ func query(ctx context.Context, backend db.Backend, req QueryRequest, warn func(
 	if err != nil {
 		return QueryResult{}, err
 	}
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return QueryResult{}, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 
 	byName, err := validate.Columns(ctx, backend, req.Table, append(append([]string(nil), req.Fields...), filterFields...))

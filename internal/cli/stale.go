@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/provenance"
 	"github.com/colligo-go/scribo/internal/reader"
@@ -61,9 +60,9 @@ nothing is. stale never writes to the database.`,
 				return err
 			}
 			request := reader.StaleRequest{
-				DB: options.db, Table: options.table, Samplesheet: flags.samplesheet != "", BusyTimeout: options.busyTimeout,
+				DB: options.db, Table: options.table, Samplesheet: flags.samplesheet != "", Open: options.open,
 			}
-			result, err := reader.Stale(command.Context(), sqlite.New(), request, warnings(command))
+			result, err := reader.Stale(command.Context(), options.backend, request, options.warnings(command))
 			if err != nil {
 				return err
 			}

@@ -23,7 +23,7 @@ type Request struct {
 	Inputs      []Input
 	Rules       Rules
 	Mode        db.WriteMode
-	BusyTimeout int
+	Open        db.OpenOptions
 	Run         db.RunMeta
 }
 
@@ -42,7 +42,7 @@ type Batch struct {
 	MadeAt      time.Time
 	Rules       Rules
 	Mode        db.WriteMode
-	BusyTimeout int
+	Open        db.OpenOptions
 	Run         db.RunMeta
 	ColumnsHint exitcode.Public
 }
@@ -83,7 +83,7 @@ func (r Request) batch() Batch {
 		Records:     []Record{{Key: r.Key, Values: r.Values, Inputs: r.Inputs}},
 		Rules:       r.Rules,
 		Mode:        r.Mode,
-		BusyTimeout: r.BusyTimeout,
+		Open:        r.Open,
 		Run:         r.Run,
 	}
 }
@@ -93,8 +93,8 @@ func DryRun(ctx context.Context, backend db.Backend, req Request, warn func(exit
 	return changes, exitcode.Interrupted(ctx, err)
 }
 
-func open(ctx context.Context, backend db.Backend, path string, busyTimeout int, warn func(exitcode.Warning)) error {
-	if err := backend.Open(ctx, path, db.OpenOptions{BusyTimeout: busyTimeout}); err != nil {
+func open(ctx context.Context, backend db.Backend, path string, options db.OpenOptions, warn func(exitcode.Warning)) error {
+	if err := backend.Open(ctx, path, options); err != nil {
 		return err
 	}
 	for _, warning := range backend.Warnings() {
@@ -175,7 +175,7 @@ func prepare(ctx context.Context, backend db.Backend, batch Batch, warn func(exi
 }
 
 func upsertMany(ctx context.Context, backend db.Backend, batch Batch, warn func(exitcode.Warning)) error {
-	if err := open(ctx, backend, batch.DB, batch.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, batch.DB, batch.Open, warn); err != nil {
 		return err
 	}
 	defer backend.Close()
@@ -233,7 +233,7 @@ func endRun(ctx context.Context, backend db.Backend, runID int64, writeErr error
 }
 
 func dryRun(ctx context.Context, backend db.Backend, req Request, warn func(exitcode.Warning)) ([]Change, error) {
-	if err := open(ctx, backend, req.DB, req.BusyTimeout, warn); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return nil, err
 	}
 	defer backend.Close()

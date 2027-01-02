@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const Redacted = "[REDACTED]"
@@ -16,6 +17,15 @@ type (
 	Path   string
 	Key    string
 )
+
+type Reported struct {
+	Text   string
+	Public Public
+}
+
+func (r Reported) String() string {
+	return r.Text
+}
 
 type Text struct {
 	format Public
@@ -51,7 +61,12 @@ func (t Text) Shown() string {
 }
 
 func (t Text) Hidden(name func(private any) string) string {
-	return t.written(func(private any) any { return verbatim(name(private)) })
+	return t.written(func(private any) any {
+		if reported, ok := private.(Reported); ok && reported.Public != "" {
+			return verbatim(reported.Public)
+		}
+		return verbatim(name(private))
+	})
 }
 
 func (t Text) String() string {
@@ -79,7 +94,12 @@ func textOf(err error) Text {
 	if errors.As(err, &domain) {
 		return domain.Message
 	}
-	return Say("%s", err.Error())
+	reported := Reported{Text: err.Error()}
+	var system syscall.Errno
+	if errors.As(err, &system) {
+		reported.Public = Public(system.Error())
+	}
+	return Say("%s", reported)
 }
 
 type verbatim string

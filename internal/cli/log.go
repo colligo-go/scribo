@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/colligo-go/scribo/internal/db"
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/reader"
 	"github.com/spf13/cobra"
@@ -68,8 +67,8 @@ a NULL as ∅. log never writes to the database.`,
 			if err != nil {
 				return err
 			}
-			warn := warnings(command)
-			result, err := reader.Log(command.Context(), sqlite.New(), request, warn)
+			warn := options.warnings(command)
+			result, err := reader.Log(command.Context(), options.backend, request, warn)
 			if err != nil {
 				return err
 			}
@@ -111,12 +110,12 @@ func parseLog(options *globalOptions, keys []string, field, at, format string, w
 		return reader.LogRequest{}, usageFor("log", "--with-runs shows the history; it does not apply to --at")
 	}
 	request := reader.LogRequest{
-		DB:          options.db,
-		Table:       options.table,
-		Key:         key,
-		Field:       field,
-		WithRuns:    withRuns,
-		BusyTimeout: options.busyTimeout,
+		DB:       options.db,
+		Table:    options.table,
+		Key:      key,
+		Field:    field,
+		WithRuns: withRuns,
+		Open:     options.open,
 	}
 	request.At, request.AtRun, err = parseAt(at)
 	if err != nil {

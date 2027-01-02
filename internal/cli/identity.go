@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/colligo-go/scribo/internal/db/sqlite"
 	"github.com/colligo-go/scribo/internal/exitcode"
 	"github.com/colligo-go/scribo/internal/identity"
 	"github.com/colligo-go/scribo/internal/writer"
@@ -144,10 +143,10 @@ func ingestIdentity(command *cobra.Command, args []string, options *globalOption
 	if err != nil {
 		return inputError(err, args[0])
 	}
-	return writer.Identity(command.Context(), sqlite.New(), writer.IdentityRequest{
+	return writer.Identity(command.Context(), options.backend, writer.IdentityRequest{
 		DB: options.db, File: args[0], MadeAt: info.ModTime(), Comparison: comparison, Groups: groups,
-		BusyTimeout: options.busyTimeout, Run: runMeta(argvShape(command, args), ""),
-	}, warnings(command))
+		Open: options.open, Run: runMeta(argvShape(command, args), ""),
+	}, options.warnings(command))
 }
 
 func readNamed[T any](path string, read func(io.Reader) (T, error)) (T, error) {

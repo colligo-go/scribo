@@ -55,12 +55,12 @@ func parseRead(options *globalOptions, flags *readFlags, name string, formats []
 		return reader.QueryRequest{}, err
 	}
 	return reader.QueryRequest{
-		DB:          options.db,
-		Table:       options.table,
-		Fields:      fields,
-		Filters:     filters,
-		Staleness:   flags.staleness,
-		BusyTimeout: options.busyTimeout,
+		DB:        options.db,
+		Table:     options.table,
+		Fields:    fields,
+		Filters:   filters,
+		Staleness: flags.staleness,
+		Open:      options.open,
 	}, nil
 }
 

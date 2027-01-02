@@ -48,7 +48,7 @@ func ResolveFile(ctx context.Context, backend db.Backend, database, path string)
 }
 
 func custody(ctx context.Context, backend db.Backend, database, path string, info fs.FileInfo) (string, exitcode.Public, error) {
-	for _, relative := range relativePaths(database, path) {
+	for _, relative := range RelativePaths(database, path) {
 		file, found, err := backend.FileAt(ctx, relative)
 		if err != nil {
 			return "", "", err
@@ -85,7 +85,7 @@ func unchanged(baseline db.Baseline, info fs.FileInfo) bool {
 	return baseline.Inode == 0 || ok && int64(stat.Ino) == baseline.Inode
 }
 
-func relativePaths(database, path string) []string {
+func RelativePaths(database, path string) []string {
 	var paths []string
 	add := func(directory, file string) {
 		relative, err := filepath.Rel(directory, file)

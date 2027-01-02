@@ -10,14 +10,14 @@ import (
 )
 
 type LogRequest struct {
-	DB          string
-	Table       string
-	Key         db.Key
-	Field       string
-	At          string
-	AtRun       int64
-	WithRuns    bool
-	BusyTimeout int
+	DB       string
+	Table    string
+	Key      db.Key
+	Field    string
+	At       string
+	AtRun    int64
+	WithRuns bool
+	Open     db.OpenOptions
 }
 
 type LogResult struct {
@@ -33,11 +33,8 @@ func Log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exit
 }
 
 func log(ctx context.Context, backend db.Backend, req LogRequest, warn func(exitcode.Warning)) (LogResult, error) {
-	if err := backend.Open(ctx, req.DB, db.OpenOptions{BusyTimeout: req.BusyTimeout, ReadOnly: true}); err != nil {
+	if err := open(ctx, backend, req.DB, req.Open, warn); err != nil {
 		return LogResult{}, err
-	}
-	for _, warning := range backend.Warnings() {
-		warn(warning)
 	}
 
 	var fields []string
